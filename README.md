@@ -67,8 +67,9 @@ python3 app.py --host 0.0.0.0 --port 8765   # permite receber relatórios das es
 
 ```text
 .
-├── app.py                              # Servidor web HTTP + SSE, gerador .ps1/.bat e APIs
+├── app.py                              # Ponto de entrada (python3 app.py)
 ├── config.example.json                 # Modelo de configuração (copie para config.local.json)
+├── pyproject.toml                      # Metadados do projeto e configuração de ruff/pytest
 ├── README.md
 ├── data/
 │   └── catalogo_softwares.json         # Catálogo de softwares (gerenciado pela interface)
@@ -76,14 +77,29 @@ python3 app.py --host 0.0.0.0 --port 8765   # permite receber relatórios das es
 │   └── guia-instalacao.md              # Guia detalhado de uso CLI e Windows
 ├── labsync/
 │   ├── __init__.py
+│   ├── config.py                       # AppConfig (dataclass), caminhos e escrita atômica de JSON
 │   ├── downloader.py                   # Motor Winget/Web/SHA256 e CLI standalone
+│   ├── inventory.py                    # Catálogo, inventário de máquinas, WMI e parser de logs
+│   ├── script_generator.py             # Gerador de scripts .ps1 (detecção AUTO) e launcher .bat
+│   ├── server.py                       # Servidor HTTP local + SSE e API REST
 │   ├── smb_client.py                   # Cliente SMB em memória via smbclient
 │   ├── software_discovery.py           # Descoberta automática de Winget e GitHub Releases
-│   └── spreadsheet_parser.py           # Leitor nativo de planilhas .ods, .xlsx e .csv
+│   ├── spreadsheet_parser.py           # Leitor nativo de planilhas .ods, .xlsx e .csv
+│   └── state.py                        # Estado thread-safe, varredura SMB e downloads em lote
 ├── scripts/
 │   └── instalar_softwares_base.ps1     # Script PowerShell base de referência
+├── tests/
+│   ├── test_inventory.py               # Testes de inventário, WMI, parser de log e JSON atômico
+│   ├── test_script_generator.py        # Testes do gerador .ps1/.bat e detecção de engine
+│   └── test_winget_discovery.py        # Testes do parser YAML Winget e inferência de flags
 └── web/
     └── index.html                      # Interface web minimalista (Flaticon UIcons Solid)
+```
+
+## Testes
+
+```bash
+python3 -m unittest discover -s tests -v
 ```
 
 ## Segurança
