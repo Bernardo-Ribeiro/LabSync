@@ -1,14 +1,36 @@
-<p>
+<div align="center">
+  <br />
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="web/assets/labsync-logo-horizontal-dark.svg" />
     <source media="(prefers-color-scheme: light)" srcset="web/assets/labsync-logo-horizontal.svg" />
-    <img alt="LabSync" src="web/assets/labsync-logo-horizontal.svg" height="48" />
+    <img alt="LabSync" src="web/assets/labsync-logo-horizontal.svg" width="260" />
   </picture>
-</p>
 
-# LabSync — Gerenciador de Softwares para Laboratórios
+  <h3>Gerenciador de Softwares para Laboratórios</h3>
 
-Interface web local (sem dependências Python externas) para baixar instaladores Windows x64 diretamente para um compartilhamento Samba (SMB) ou pasta local, gerar scripts de instalação automatizada de 1 clique (`.bat` + `.ps1`) com detecção automática de engine e acompanhar quais softwares estão instalados por modelo de computador.
+  <p>
+    Interface web local (sem dependências Python externas) para baixar instaladores Windows x64 diretamente para um compartilhamento Samba (SMB) ou pasta local, gerar scripts de instalação automatizada de 1 clique (<code>.bat</code> + <code>.ps1</code>) com detecção automática de engine e acompanhar quais softwares estão instalados por modelo de computador.
+  </p>
+
+  <p>
+    <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-18181b?style=flat-square&labelColor=52525b" />
+    <img alt="Zero dependências" src="https://img.shields.io/badge/Deps-Zero%20(stdlib)-18181b?style=flat-square&labelColor=52525b" />
+    <img alt="Windows 10 e 11 x64" src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-18181b?style=flat-square&labelColor=52525b" />
+    <img alt="Samba e Local" src="https://img.shields.io/badge/Destino-SMB%20%7C%20Local-18181b?style=flat-square&labelColor=52525b" />
+  </p>
+
+  <p>
+    <a href="#recursos">Recursos</a> &middot;
+    <a href="#pré-requisitos">Pré-requisitos</a> &middot;
+    <a href="#configuração-para-o-seu-ambiente">Configuração</a> &middot;
+    <a href="#como-executar">Como executar</a> &middot;
+    <a href="#estrutura-do-projeto">Estrutura</a> &middot;
+    <a href="#testes">Testes</a>
+  </p>
+  <br />
+</div>
+
+---
 
 ## Recursos
 
