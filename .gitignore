@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Planilhas (podem conter nomes e e-mails institucionais)
+*.ods
+*.xlsx
+*.xls
+*.csv
+
+# Estado local / inventário de máquinas e configurações locais
+maquinas_status.json
+config.local.json
+.env
+.env.*
+
+# Scripts gerados dinamicamente e relatórios/logs
+instalar_softwares_lab_*.ps1
+instalar_softwares_lab_*.bat
+relatorio_downloads_*.txt
+*.log
+*.part
+
+# Binários / instaladores
+*.exe
+*.msi
+*.zip
+*.rar
+*.7z
+*.jar
+
+# Credenciais / chaves
+*.key
+*.pem
+*credentials*
+
+# Sistema operacional e editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

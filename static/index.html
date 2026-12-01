@@ -1,0 +1,2086 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gerenciador de Softwares</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@flaticon/flaticon-uicons@3/css/solid/rounded.css" />
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #ffffff;
+      --surface-subtle: #fafafa;
+      --surface-hover: #f4f4f5;
+      --border: #e4e4e7;
+      --border-strong: #d4d4d8;
+      --text: #09090b;
+      --text-secondary: #52525b;
+      --text-muted: #71717a;
+      --accent: #09090b;
+      --accent-hover: #27272a;
+      --green: #15803d;
+      --green-bg: #f0fdf4;
+      --green-border: #bbf7d0;
+      --blue: #1d4ed8;
+      --blue-bg: #eff6ff;
+      --blue-border: #bfdbfe;
+      --amber: #b45309;
+      --amber-bg: #fffbeb;
+      --amber-border: #fde68a;
+      --red: #b91c1c;
+      --red-bg: #fef2f2;
+      --red-border: #fecaca;
+      --radius: 8px;
+      --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .fi {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+      font-size: 0.95em;
+    }
+
+    .container {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 28px 24px 48px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 20px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .subtitle {
+      color: var(--text-muted);
+      font-size: 0.875rem;
+      margin-top: 4px;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 960px) { .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 540px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+    .stat {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+    }
+    .stat .label {
+      font-size: 0.72rem;
+      font-weight: 500;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .stat .val {
+      font-size: 1.45rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+      margin-top: 2px;
+      color: var(--text);
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1.1fr 1fr;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 960px) { .grid-2 { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .grid-2 .card { margin-bottom: 0; }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .card-title {
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    input[type="text"],
+    input[type="password"],
+    select {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 10px;
+      font-size: 0.85rem;
+      font-family: inherit;
+      height: 34px;
+      transition: border-color 150ms ease;
+    }
+
+    input[type="text"]:focus,
+    input[type="password"]:focus,
+    select:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+
+    input[type="checkbox"] {
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    button {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0 12px;
+      height: 34px;
+      font-size: 0.84rem;
+      font-weight: 500;
+      font-family: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      background: var(--bg);
+      color: var(--text);
+      transition: transform 150ms var(--ease-out), background-color 150ms ease, border-color 150ms ease;
+      white-space: nowrap;
+    }
+
+    button:active:not(:disabled) {
+      transform: scale(0.97);
+    }
+
+    button:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      button:hover:not(:disabled) {
+        background: var(--surface-hover);
+        border-color: var(--border-strong);
+      }
+      .btn-primary:hover:not(:disabled) {
+        background: var(--accent-hover);
+        border-color: var(--accent-hover);
+      }
+      .btn-danger:hover:not(:disabled) {
+        background: #991b1b;
+        border-color: #991b1b;
+      }
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .btn-danger {
+      background: var(--red);
+      border-color: var(--red);
+      color: #ffffff;
+    }
+
+    .btn-sm {
+      height: 28px;
+      padding: 0 9px;
+      font-size: 0.78rem;
+    }
+
+    .dropzone {
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius);
+      padding: 20px 16px;
+      text-align: center;
+      cursor: pointer;
+      background: var(--surface-subtle);
+      transition: border-color 150ms ease, background-color 150ms ease;
+    }
+
+    .dropzone.dragover {
+      border-color: var(--accent);
+      background: var(--surface-hover);
+    }
+
+    .dropzone-icon {
+      font-size: 1.35rem;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+    }
+
+    .dropzone p {
+      margin: 3px 0;
+      color: var(--text-muted);
+      font-size: 0.82rem;
+    }
+
+    .dropzone strong {
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .chip {
+      font-size: 0.76rem;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: transform 140ms var(--ease-out), background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+    }
+    .chip:active { transform: scale(0.97); }
+    .chip.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      max-height: 540px;
+      overflow-y: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.84rem;
+    }
+
+    th, td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: middle;
+    }
+
+    tbody tr:last-child td { border-bottom: none; }
+
+    th {
+      position: sticky;
+      top: 0;
+      background: var(--surface-subtle);
+      z-index: 2;
+      font-size: 0.73rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      tbody tr:hover td { background: var(--surface-subtle); }
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 500;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+    .b-existente, .b-ok { background: var(--green-bg); border-color: var(--green-border); color: var(--green); }
+    .b-baixando, .b-resolvendo { background: var(--blue-bg); border-color: var(--blue-border); color: var(--blue); }
+    .b-manual { background: var(--amber-bg); border-color: var(--amber-border); color: var(--amber); }
+    .b-falha { background: var(--red-bg); border-color: var(--red-border); color: var(--red); }
+    .b-pendente { background: var(--surface-subtle); border-color: var(--border); color: var(--text-muted); }
+
+    .progress-bar {
+      width: 130px;
+      height: 6px;
+      background: var(--surface-hover);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      transition: width 180ms linear;
+    }
+    .progress-fill.done { background: var(--green); }
+    .progress-fill.err { background: var(--red); }
+
+    .tabular { font-variant-numeric: tabular-nums; }
+
+    .log-box {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 12px;
+      height: 170px;
+      overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+      white-space: pre-wrap;
+    }
+
+    .alert {
+      padding: 9px 12px;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      margin-top: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .alert-ok { background: var(--green-bg); border-color: var(--green-border); color: var(--green); }
+    .alert-warn { background: var(--amber-bg); border-color: var(--amber-border); color: var(--amber); }
+
+    dialog {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+      max-width: 760px;
+      width: 92%;
+      box-shadow: 0 12px 32px rgba(9, 9, 11, 0.12);
+      transform-origin: center;
+    }
+    dialog[open] {
+      opacity: 1;
+      transform: scale(1);
+      transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out);
+    }
+    @starting-style {
+      dialog[open] {
+        opacity: 0;
+        transform: scale(0.96);
+      }
+    }
+    dialog::backdrop { background: rgba(9, 9, 11, 0.35); }
+
+    dialog h3 {
+      margin: 0 0 6px;
+      font-size: 1rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    textarea.code-preview {
+      width: 100%;
+      height: 290px;
+      background: var(--surface-subtle);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.78rem;
+      resize: vertical;
+    }
+
+    .small { font-size: 0.78rem; color: var(--text-muted); }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.88em;
+      background: var(--surface-hover);
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: var(--text);
+    }
+    a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+
+    /* Sonner-style minimal toast */
+    .toast-stack {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 9999;
+      pointer-events: none;
+    }
+    .toast {
+      background: var(--accent);
+      color: #ffffff;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 0.83rem;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 6px 20px rgba(9, 9, 11, 0.16);
+      opacity: 1;
+      transform: translateY(0);
+      transition: transform 220ms var(--ease-out), opacity 180ms ease;
+    }
+    @starting-style {
+      .toast {
+        opacity: 0;
+        transform: translateY(12px);
+      }
+    }
+    .toast.leaving {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+
+    /* Navigation Tabs */
+    .nav-tabs {
+      display: inline-flex;
+      gap: 4px;
+      padding: 3px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin-top: 10px;
+    }
+    .nav-tab {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      height: 30px;
+      padding: 0 12px;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      font-weight: 500;
+    }
+    .nav-tab.active {
+      background: var(--accent);
+      color: #ffffff;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .nav-tab:hover:not(.active) {
+        background: var(--surface-hover);
+        color: var(--text);
+      }
+    }
+
+    /* Computers Matrix */
+    .matrix-wrap {
+      overflow: auto;
+      max-height: 600px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+    .matrix-table th:first-child,
+    .matrix-table td:first-child {
+      position: sticky;
+      left: 0;
+      z-index: 3;
+      background: var(--bg);
+      min-width: 220px;
+      border-right: 1px solid var(--border);
+    }
+    .matrix-table th:first-child {
+      background: var(--surface-subtle);
+      z-index: 4;
+    }
+    .matrix-table th.col-machine {
+      min-width: 155px;
+      text-align: center;
+      vertical-align: top;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+    .matrix-table td.col-cell {
+      text-align: center;
+      padding: 8px 10px;
+    }
+    .cell-ctrl {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .cell-note-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      height: 22px;
+      width: 22px;
+      padding: 0;
+      border-radius: 4px;
+      opacity: 0.45;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .col-cell:hover .cell-note-btn { opacity: 1; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      button, .chip, dialog[open], .toast {
+        transition: opacity 150ms ease, background-color 150ms ease, border-color 150ms ease;
+      }
+      button:active:not(:disabled), .chip:active { transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1><i class="fi fi-sr-apps"></i> <span id="app-title">Gerenciador de Softwares</span></h1>
+        <div class="subtitle">Gerencie downloads no Samba, scripts de instalação e o inventário de softwares por modelo de computador.</div>
+        <div class="nav-tabs" role="tablist">
+          <button class="nav-tab active" id="tab-downloads" onclick="trocarTela('downloads')"><i class="fi fi-sr-download"></i> Downloads e Scripts</button>
+          <button class="nav-tab" id="tab-maquinas" onclick="trocarTela('maquinas')"><i class="fi fi-sr-computer"></i> Computadores</button>
+        </div>
+      </div>
+      <div class="row">
+        <button id="btn-refresh" onclick="atualizarTudo()" title="Atualizar catálogo e verificar pasta"><i class="fi fi-sr-refresh"></i> Atualizar</button>
+        <button onclick="abrirModalNovo()"><i class="fi fi-sr-plus"></i> Novo software</button>
+        <button class="btn-primary" onclick="abrirModalPs1()"><i class="fi fi-sr-terminal"></i> Gerar script .ps1</button>
+      </div>
+    </header>
+
+    <div id="view-downloads">
+    <div class="stats">
+      <div class="stat"><div class="label">Selecionados</div><div class="val" id="st-sel">0</div></div>
+      <div class="stat"><div class="label">Na pasta</div><div class="val" id="st-ex">0</div></div>
+      <div class="stat"><div class="label">Baixados</div><div class="val" id="st-ok">0</div></div>
+      <div class="stat"><div class="label">Em andamento</div><div class="val" id="st-dl">0</div></div>
+      <div class="stat"><div class="label">Manuais</div><div class="val" id="st-man">0</div></div>
+      <div class="stat"><div class="label">Falhas</div><div class="val" id="st-err">0</div></div>
+    </div>
+
+    <div class="grid-2">
+      <!-- Importar Planilha -->
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title"><i class="fi fi-sr-file-spreadsheet"></i> Planilha de Softwares</span>
+          <span class="small" id="sheet-summary">Nenhum arquivo importado</span>
+        </div>
+        <div class="dropzone" id="dropzone">
+          <input type="file" id="file-input" accept=".ods,.xlsx,.csv,.tsv" style="display:none" />
+          <div class="dropzone-icon"><i class="fi fi-sr-upload"></i></div>
+          <p><strong>Arraste a planilha aqui</strong> ou clique para selecionar</p>
+          <p>Formatos aceitos: .ods, .xlsx e .csv</p>
+        </div>
+        <div id="sheet-result" style="display:none; margin-top:12px;">
+          <div class="small">Filtrar por coluna de máquina da planilha:</div>
+          <div class="chips" id="machine-chips"></div>
+          <div id="sheet-alerts"></div>
+        </div>
+      </div>
+
+      <!-- Pasta Destino e Comandos -->
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title"><i class="fi fi-sr-folder"></i> Destino e Downloads</span>
+          <div class="row" style="gap:6px;">
+            <span class="badge" id="smb-session-badge"><i class="fi fi-sr-lock"></i> SMB não autenticado</span>
+            <button class="btn-sm" id="btn-smb-auth" onclick="abrirModalSmbAuth(null)"><i class="fi fi-sr-key"></i> Autenticar TI</button>
+            <button class="btn-sm" id="btn-smb-logout" onclick="encerrarSessaoSmb()" style="display:none;"><i class="fi fi-sr-sign-out-alt"></i> Sair</button>
+          </div>
+        </div>
+        <div class="row">
+          <input type="text" id="destino-input" style="flex:1; min-width:220px;" placeholder="smb://servidor-arquivos/Softwares/Instaladores" />
+          <button id="btn-scan" onclick="verificarDestino()"><i class="fi fi-sr-search"></i> Verificar</button>
+        </div>
+        <div class="small" id="destino-status" style="margin-top:6px;"></div>
+
+        <div class="row" style="margin-top:12px; gap:14px;">
+          <label class="small" style="display:inline-flex; align-items:center; gap:5px;">
+            <input type="checkbox" id="chk-forcar" /> Forçar atualização
+          </label>
+          <label class="small" style="display:inline-flex; align-items:center; gap:5px;">
+            <input type="checkbox" id="chk-diretos" /> Somente links diretos
+          </label>
+        </div>
+
+        <div class="row" style="margin-top:14px;">
+          <button class="btn-primary" id="btn-dl-sel" onclick="iniciarDownload(false)"><i class="fi fi-sr-download"></i> Baixar selecionados</button>
+          <button id="btn-dl-miss" onclick="iniciarDownload(true)"><i class="fi fi-sr-cloud-download"></i> Baixar faltantes</button>
+          <button class="btn-danger" id="btn-cancel" onclick="cancelarDownload()" disabled><i class="fi fi-sr-stop"></i> Cancelar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Lista de Softwares -->
+    <div class="card">
+      <div class="card-header" style="flex-wrap:wrap;">
+        <div class="row">
+          <span class="card-title"><i class="fi fi-sr-document"></i> Catálogo</span>
+          <input type="text" id="search-input" placeholder="Buscar software..." oninput="renderTabela()" />
+          <select id="filter-status" onchange="renderTabela()">
+            <option value="todos">Todos os status</option>
+            <option value="selecionados">Selecionados</option>
+            <option value="faltantes">Faltantes</option>
+            <option value="existente">Na pasta</option>
+            <option value="ok">Baixados agora</option>
+            <option value="manual">Manuais</option>
+            <option value="falha">Falhas</option>
+          </select>
+          <select id="filter-cat" onchange="renderTabela()">
+            <option value="todas">Todas as categorias</option>
+          </select>
+        </div>
+        <div class="row">
+          <button class="btn-sm" onclick="selecionarTodosVisiveis(true)"><i class="fi fi-sr-check"></i> Marcar visíveis</button>
+          <button class="btn-sm" onclick="selecionarTodosVisiveis(false)"><i class="fi fi-sr-cross-small"></i> Desmarcar visíveis</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:36px;"><input type="checkbox" id="chk-master" onchange="selecionarTodosVisiveis(this.checked)" /></th>
+              <th>Software</th>
+              <th>Categoria / Fase</th>
+              <th>Status</th>
+              <th>Progresso</th>
+              <th>Arquivo e detalhes</th>
+              <th style="width:96px;">Ação</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-softwares"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Log ao vivo -->
+    <div class="card" style="margin-bottom:0;">
+      <div class="card-header">
+        <span class="card-title"><i class="fi fi-sr-terminal"></i> Log de execução</span>
+        <button class="btn-sm" onclick="document.getElementById('log-box').textContent=''"><i class="fi fi-sr-trash"></i> Limpar</button>
+      </div>
+      <div class="log-box" id="log-box"></div>
+    </div>
+    </div><!-- /view-downloads -->
+
+    <!-- Tela Computadores -->
+    <div id="view-maquinas" style="display:none;">
+      <div class="stats" style="grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));">
+        <div class="stat"><div class="label">Modelos cadastrados</div><div class="val" id="mq-st-modelos">0</div></div>
+        <div class="stat"><div class="label">Softwares no catálogo</div><div class="val" id="mq-st-sw">0</div></div>
+        <div class="stat"><div class="label">Instalações concluídas</div><div class="val" id="mq-st-ok">0</div></div>
+        <div class="stat"><div class="label">Com erro</div><div class="val" id="mq-st-err" style="color:var(--red);">0</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header" style="flex-wrap:wrap;">
+          <div class="row">
+            <span class="card-title"><i class="fi fi-sr-computer"></i> Matriz de Instalação por Modelo</span>
+            <input type="text" id="mq-search" placeholder="Buscar software..." oninput="renderMatrizMaquinas()" />
+            <select id="mq-filter-machine" onchange="renderMatrizMaquinas()">
+              <option value="todas">Todos os modelos</option>
+            </select>
+            <select id="mq-filter-status" onchange="renderMatrizMaquinas()">
+              <option value="todos">Todos os status</option>
+              <option value="faltantes">Faltam instalar</option>
+              <option value="instalados">Instalados</option>
+              <option value="erros">Com erro</option>
+            </select>
+            <select id="mq-filter-cat" onchange="renderMatrizMaquinas()">
+              <option value="todas">Todas as categorias</option>
+            </select>
+          </div>
+          <div class="row">
+            <input type="file" id="mq-sheet-input" accept=".ods,.xlsx,.csv,.tsv" style="display:none;" />
+            <button onclick="document.getElementById('mq-sheet-input').click()"><i class="fi fi-sr-file-spreadsheet"></i> Importar planilha</button>
+            <button class="btn-primary" onclick="abrirModalNovaMaquina()"><i class="fi fi-sr-plus"></i> Nova máquina</button>
+          </div>
+        </div>
+
+        <div class="matrix-wrap">
+          <table class="matrix-table">
+            <thead id="mq-thead"></thead>
+            <tbody id="mq-tbody"></tbody>
+          </table>
+        </div>
+        <div class="small" style="margin-top:10px;">
+          Marque os checkboxes manualmente ou envie relatórios automáticos pelo script Windows usando o endpoint <code>POST /api/machines/report</code> (parâmetro <code>-ServidorUrl</code> no <code>.ps1</code>). Clique no ícone de informação de qualquer célula para registrar/ver motivo de erro.
+        </div>
+      </div>
+    </div><!-- /view-maquinas -->
+  </div>
+
+  <!-- Modal Gerar PS1 -->
+  <dialog id="modal-ps1">
+    <h3><i class="fi fi-sr-terminal"></i> Instalador Windows (1 clique .bat + .ps1)</h3>
+    <p class="small" style="margin:0 0 12px;">Gera o script <code>.ps1</code> apenas com os softwares selecionados e um executável <code>.bat</code> para dar <strong>duplo clique no Windows</strong> (ele já pede permissão de Administrador e libera o PowerShell automaticamente).</p>
+    <div class="row" style="margin-bottom:10px;">
+      <input type="text" id="ps1-perfil" value="lab_padrao" placeholder="Nome do perfil (ex: lab_informatica)" />
+      <button onclick="gerarPs1(false)"><i class="fi fi-sr-refresh"></i> Atualizar</button>
+      <button class="btn-primary" onclick="baixarPacoteInstalador()"><i class="fi fi-sr-download"></i> Baixar .bat + .ps1</button>
+      <button onclick="gerarPs1(true)"><i class="fi fi-sr-disk"></i> Salvar na pasta / Samba</button>
+    </div>
+    <div class="alert alert-ok" style="margin:0 0 10px;">
+      <i class="fi fi-sr-bolt"></i>
+      <span><strong>Uso no Windows:</strong> abra a pasta <code id="scripts-dir-hint">Scripts</code> no Samba (ou onde salvou os dois arquivos) e dê duplo clique em <code id="bat-name-hint">instalar_softwares_lab_padrao.bat</code>.</span>
+    </div>
+    <div class="alert" style="margin:0 0 10px; justify-content:space-between;">
+      <div style="min-width:0; flex:1;">
+        <div class="small" style="margin-bottom:3px;">Opcional — comando manual para PowerShell (Admin):</div>
+        <code id="ps1-cmd-text" style="word-break:break-all;"></code>
+      </div>
+      <button class="btn-sm" onclick="copiarComandoPs1()"><i class="fi fi-sr-copy"></i> Copiar</button>
+    </div>
+    <textarea class="code-preview" id="ps1-preview" readonly></textarea>
+    <div class="row" style="justify-content:flex-end; margin-top:12px;">
+      <button onclick="document.getElementById('modal-ps1').close()">Fechar</button>
+    </div>
+  </dialog>
+
+  <!-- Modal Novo Software -->
+  <dialog id="modal-novo">
+    <h3><i class="fi fi-sr-plus"></i> Adicionar software ao catálogo</h3>
+    <p class="small" style="margin:0 0 12px;">Digite apenas o nome do software e clique em <strong>Detectar fontes</strong> (ou salve direto) para localizar automaticamente Winget, GitHub Releases ou link oficial.</p>
+    <div style="display:grid; gap:10px;">
+      <div class="row">
+        <input type="text" id="novo-nome" style="flex:1;" placeholder="Nome do software (ex: OBS Studio, Audacity, KiCad)" onkeydown="if(event.key==='Enter'){event.preventDefault(); detectarFontesNovo();}" />
+        <button type="button" id="btn-detectar-novo" onclick="detectarFontesNovo()"><i class="fi fi-sr-search"></i> Detectar fontes</button>
+      </div>
+      <div id="discover-box" style="display:none; border:1px solid var(--border); border-radius:6px; padding:10px; background:var(--surface-subtle);">
+        <div class="small" id="discover-status" style="margin-bottom:6px;"></div>
+        <div id="discover-list" style="display:grid; gap:6px; max-height:170px; overflow-y:auto;"></div>
+      </div>
+      <input type="text" id="novo-winget" placeholder="Winget ID (detectado automaticamente ou opcional)" />
+      <input type="text" id="novo-url" placeholder="URL / Repositório GitHub (detectado automaticamente ou opcional)" />
+      <div class="row">
+        <select id="novo-fase" style="flex:1;">
+          <option value="silencioso">Fase 2 — Instalação silenciosa</option>
+          <option value="manual">Fase 3 — Instalador manual</option>
+          <option value="portatil">Fase 1 — Portátil</option>
+        </select>
+        <input type="text" id="novo-padrao" style="flex:1;" placeholder="Padrão arquivo (detectado automaticamente)" />
+        <input type="text" id="novo-args" style="flex:1;" placeholder="Args silenciosos (ex: /S ou /qn)" />
+      </div>
+      <input type="text" id="novo-nota" placeholder="Observação" />
+    </div>
+    <div class="row" style="justify-content:flex-end; margin-top:14px;">
+      <button onclick="document.getElementById('modal-novo').close()">Cancelar</button>
+      <button class="btn-primary" id="btn-salvar-novo" onclick="salvarNovoSoftware()"><i class="fi fi-sr-check"></i> Salvar</button>
+    </div>
+  </dialog>
+
+  <!-- Modal Autenticação SMB / TI -->
+  <dialog id="modal-smb-auth">
+    <h3><i class="fi fi-sr-lock"></i> Autenticação da TI no Samba</h3>
+    <p class="small" style="margin:0 0 12px;">Informe as credenciais da TI para acessar e gravar em <code id="smb-auth-target"></code>. Os dados ficam <strong>apenas na memória RAM</strong> desta sessão e não são salvos no computador.</p>
+    <form id="form-smb-auth" autocomplete="off" onsubmit="event.preventDefault(); enviarAuthSmb();">
+      <div style="display:grid; gap:10px;">
+        <input type="text" id="smb-user" autocomplete="off" spellcheck="false" placeholder="Usuário da TI" required />
+        <input type="password" id="smb-pass" autocomplete="new-password" placeholder="Senha da TI" required />
+      </div>
+      <div class="alert alert-warn" id="smb-auth-err" style="display:none; margin-top:10px;"></div>
+      <div class="row" style="justify-content:flex-end; margin-top:14px;">
+        <button type="button" onclick="fecharModalSmbAuth()">Cancelar</button>
+        <button type="submit" class="btn-primary" id="btn-smb-submit"><i class="fi fi-sr-unlock"></i> Conectar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal Inserir Link de Download -->
+  <dialog id="modal-link">
+    <h3><i class="fi fi-sr-link-alt"></i> Link de download — <span id="link-sw-nome"></span></h3>
+    <p class="small" style="margin:0 0 12px;">Cole o link direto do executável (<code>.exe</code>, <code>.msi</code>, <code>.zip</code>, <code>.jar</code>) ou a página oficial de download. O link será salvo no catálogo para futuros downloads.</p>
+    <form onsubmit="event.preventDefault(); salvarLinkSoftware(true);">
+      <input type="hidden" id="link-sw-id" />
+      <input type="text" id="link-sw-url" style="width:100%;" placeholder="https://exemplo.com/instalador.exe" required />
+      <div class="small" id="link-sw-open-wrap" style="margin-top:8px; display:none;">
+        <a id="link-sw-open" href="#" target="_blank" rel="noopener">Abrir link atual no navegador</a>
+      </div>
+      <div class="alert alert-warn" id="link-sw-err" style="display:none; margin-top:10px;"></div>
+      <div class="row" style="justify-content:flex-end; margin-top:14px;">
+        <button type="button" onclick="document.getElementById('modal-link').close()">Cancelar</button>
+        <button type="button" id="btn-link-save" onclick="salvarLinkSoftware(false)"><i class="fi fi-sr-disk"></i> Salvar link</button>
+        <button type="submit" class="btn-primary" id="btn-link-dl"><i class="fi fi-sr-download"></i> Salvar e baixar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal Nova Máquina -->
+  <dialog id="modal-add-machine">
+    <h3><i class="fi fi-sr-computer"></i> Adicionar modelo de computador</h3>
+    <p class="small" style="margin:0 0 12px;">Cadastre um modelo de máquina ou laboratório para acompanhar quais softwares já foram instalados nele.</p>
+    <form onsubmit="event.preventDefault(); salvarNovaMaquina();">
+      <div style="display:grid; gap:10px;">
+        <input type="text" id="mq-novo-nome" placeholder="Modelo do computador (ex: DELL OptiPlex 7090)" required />
+        <input type="text" id="mq-novo-desc" placeholder="Descrição / Laboratório (opcional)" />
+      </div>
+      <div class="row" style="justify-content:flex-end; margin-top:14px;">
+        <button type="button" onclick="document.getElementById('modal-add-machine').close()">Cancelar</button>
+        <button type="submit" class="btn-primary" id="btn-mq-add"><i class="fi fi-sr-check"></i> Adicionar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal Detalhes / Erro da Célula -->
+  <dialog id="modal-cell-status">
+    <h3><i class="fi fi-sr-info"></i> Status de instalação</h3>
+    <p class="small" style="margin:0 0 12px;"><strong id="cell-sw-nome"></strong> em <code id="cell-mq-nome"></code></p>
+    <form onsubmit="event.preventDefault(); salvarStatusCelula();">
+      <input type="hidden" id="cell-mq-id" />
+      <input type="hidden" id="cell-sw-id" />
+      <div style="display:grid; gap:10px;">
+        <select id="cell-status">
+          <option value="instalado">Instalado</option>
+          <option value="pendente">Pendente (não instalado)</option>
+          <option value="erro">Erro na instalação</option>
+        </select>
+        <input type="text" id="cell-motivo" placeholder="Motivo do erro ou observação (opcional)" />
+        <div class="small" id="cell-meta"></div>
+      </div>
+      <div class="row" style="justify-content:flex-end; margin-top:14px;">
+        <button type="button" onclick="document.getElementById('modal-cell-status').close()">Cancelar</button>
+        <button type="submit" class="btn-primary"><i class="fi fi-sr-check"></i> Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast-stack" id="toast-stack"></div>
+
+  <script>
+    let CATALOGO = [];
+    let ITEMS = {};
+    let SELECTED = new Set();
+    let LAST_SHEET = null;
+    let ACTIVE_MACHINE = "TODAS";
+    let IS_RUNNING = false;
+    let PENDING_SMB_ACTION = null;
+    let MAQUINAS = [];
+    let INSTALACOES = {};
+    let TELA_ATUAL = "downloads";
+    let APP_TITLE = "Gerenciador de Softwares";
+    let DEFAULT_PROFILE = "lab_padrao";
+    let SCRIPTS_SUBPATH = "Scripts";
+
+    function toast(msg, icon = "fi-sr-check") {
+      const stack = document.getElementById("toast-stack");
+      const el = document.createElement("div");
+      el.className = "toast";
+      el.innerHTML = `<i class="fi ${icon}"></i><span>${escapeHtml(msg)}</span>`;
+      stack.appendChild(el);
+      setTimeout(() => {
+        el.classList.add("leaving");
+        setTimeout(() => el.remove(), 200);
+      }, 2800);
+    }
+
+    async function carregarEstadoInicial() {
+      const resp = await fetch("/api/state");
+      const data = await resp.json();
+      CATALOGO = data.catalogo || [];
+      ITEMS = data.items || {};
+      IS_RUNNING = !!data.is_running;
+      if (data.app_title) {
+        APP_TITLE = data.app_title;
+        document.title = APP_TITLE;
+        const h1Title = document.getElementById("app-title");
+        if (h1Title) h1Title.textContent = APP_TITLE;
+      }
+      if (data.default_profile) {
+        DEFAULT_PROFILE = data.default_profile;
+        const pInput = document.getElementById("ps1-perfil");
+        if (pInput) pInput.value = DEFAULT_PROFILE;
+        const batHint = document.getElementById("bat-name-hint");
+        if (batHint) batHint.textContent = `instalar_softwares_${DEFAULT_PROFILE}.bat`;
+      }
+      if (data.scripts_share_subpath) {
+        SCRIPTS_SUBPATH = data.scripts_share_subpath;
+        const sHint = document.getElementById("scripts-dir-hint");
+        if (sHint) sHint.textContent = SCRIPTS_SUBPATH;
+      }
+      document.getElementById("destino-input").value = data.destino_config || "";
+      atualizarStatusSmb(!!data.smb_authenticated, data.smb_username || "");
+      atualizarStatusDestino(data.destino_resolvido, data.destino_erro);
+      popularCategorias();
+
+      if (SELECTED.size === 0) {
+        CATALOGO.forEach(sw => SELECTED.add(sw.id));
+      }
+
+      const logBox = document.getElementById("log-box");
+      logBox.textContent = (data.logs || []).join("\n");
+      logBox.scrollTop = logBox.scrollHeight;
+
+      atualizarBotoesExecucao();
+      renderTabela();
+      carregarMaquinas();
+      conectarSSE();
+
+      if (!IS_RUNNING) {
+        verificarDestino();
+      }
+    }
+
+    function popularCategorias() {
+      const cats = [...new Set(CATALOGO.map(c => c.categoria))];
+      const opts = '<option value="todas">Todas as categorias</option>' +
+        cats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+      document.getElementById("filter-cat").innerHTML = opts;
+      const mqCat = document.getElementById("mq-filter-cat");
+      if (mqCat) mqCat.innerHTML = opts;
+    }
+
+    function conectarSSE() {
+      const evt = new EventSource("/api/events");
+      evt.addEventListener("item", (e) => {
+        const st = JSON.parse(e.data);
+        ITEMS[st.id] = st;
+        atualizarLinha(st.id);
+        atualizarResumo();
+      });
+      evt.addEventListener("log", (e) => {
+        const { line } = JSON.parse(e.data);
+        const box = document.getElementById("log-box");
+        box.textContent += (box.textContent ? "\n" : "") + line;
+        box.scrollTop = box.scrollHeight;
+      });
+      evt.addEventListener("status", (e) => {
+        const d = JSON.parse(e.data);
+        if (typeof d.is_running === "boolean") {
+          IS_RUNNING = d.is_running;
+          atualizarBotoesExecucao();
+        }
+        if ("smb_authenticated" in d) {
+          atualizarStatusSmb(!!d.smb_authenticated, d.smb_username || "");
+        }
+        if ("destino_resolvido" in d || "destino_erro" in d) {
+          atualizarStatusDestino(d.destino_resolvido, d.destino_erro);
+        }
+      });
+      evt.addEventListener("auth_required", (e) => {
+        const d = JSON.parse(e.data || "{}");
+        abrirModalSmbAuth({ type: "scan" }, d.error || "");
+      });
+      evt.addEventListener("machine_update", (e) => {
+        const d = JSON.parse(e.data || "{}");
+        if (d.maquinas) MAQUINAS = d.maquinas;
+        if (d.instalacoes) INSTALACOES = d.instalacoes;
+        popularFiltroMaquinas();
+        renderMatrizMaquinas();
+      });
+    }
+
+    function atualizarStatusDestino(resolvido, erro) {
+      const el = document.getElementById("destino-status");
+      if (erro) {
+        el.innerHTML = `<span style="color:var(--red)"><i class="fi fi-sr-exclamation"></i> ${escapeHtml(erro.split("\n")[0])}</span>`;
+      } else if (resolvido) {
+        el.innerHTML = `<span style="color:var(--green)"><i class="fi fi-sr-check"></i> Caminho resolvido: <code>${escapeHtml(resolvido)}</code></span>`;
+      } else {
+        el.textContent = "Clique em Verificar para checar quais instaladores já existem no destino.";
+      }
+    }
+
+    function atualizarBotoesExecucao() {
+      document.getElementById("btn-dl-sel").disabled = IS_RUNNING;
+      document.getElementById("btn-dl-miss").disabled = IS_RUNNING;
+      document.getElementById("btn-scan").disabled = IS_RUNNING;
+      document.getElementById("btn-refresh").disabled = IS_RUNNING;
+      document.getElementById("btn-cancel").disabled = !IS_RUNNING;
+    }
+
+    function statusMeta(st) {
+      const map = {
+        existente: ["Na pasta", "b-existente", "fi-sr-check"],
+        ok: ["Baixado", "b-ok", "fi-sr-check"],
+        baixando: ["Baixando", "b-baixando", "fi-sr-arrow-small-down"],
+        resolvendo: ["Consultando", "b-resolvendo", "fi-sr-refresh"],
+        manual: ["Manual", "b-manual", "fi-sr-exclamation"],
+        falha: ["Falha", "b-falha", "fi-sr-cross-small"],
+        pendente: ["Faltante", "b-pendente", ""],
+      };
+      return map[st] || ["Faltante", "b-pendente", ""];
+    }
+
+    function filtrarLista() {
+      const q = document.getElementById("search-input").value.trim().toLowerCase();
+      const fst = document.getElementById("filter-status").value;
+      const fcat = document.getElementById("filter-cat").value;
+
+      return CATALOGO.filter(sw => {
+        const st = ITEMS[sw.id] || { status: "pendente" };
+        if (q && !sw.nome.toLowerCase().includes(q) && !(sw.aliases || []).some(a => a.includes(q))) {
+          return false;
+        }
+        if (fcat !== "todas" && sw.categoria !== fcat) return false;
+        if (fst === "selecionados" && !SELECTED.has(sw.id)) return false;
+        if (fst === "faltantes" && ["existente", "ok"].includes(st.status)) return false;
+        if (!["todos", "selecionados", "faltantes"].includes(fst) && st.status !== fst) return false;
+        return true;
+      });
+    }
+
+    function atualizarMasterCheckbox(lista = filtrarLista()) {
+      const master = document.getElementById("chk-master");
+      if (!master) return;
+      if (!lista.length) {
+        master.checked = false;
+        master.indeterminate = false;
+        return;
+      }
+      const marcados = lista.filter(sw => SELECTED.has(sw.id)).length;
+      master.checked = marcados === lista.length;
+      master.indeterminate = marcados > 0 && marcados < lista.length;
+    }
+
+    function resetarFiltrosTabela() {
+      document.getElementById("search-input").value = "";
+      document.getElementById("filter-status").value = "todos";
+      document.getElementById("filter-cat").value = "todas";
+      renderTabela();
+    }
+
+    function renderTabela() {
+      const tbody = document.getElementById("tbody-softwares");
+      const lista = filtrarLista();
+      if (lista.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="7" style="text-align:center; padding:28px 16px; color:var(--text-muted);">
+              <div style="margin-bottom:10px;">Nenhum software visível com os filtros atuais.</div>
+              <button class="btn-sm" onclick="resetarFiltrosTabela()"><i class="fi fi-sr-refresh"></i> Mostrar todos os softwares</button>
+            </td>
+          </tr>
+        `;
+      } else {
+        tbody.innerHTML = lista.map(sw => criarLinhaHtml(sw)).join("");
+      }
+      atualizarMasterCheckbox(lista);
+      atualizarResumo();
+    }
+
+    function criarLinhaHtml(sw) {
+      const st = ITEMS[sw.id] || { status: "pendente", progress_pct: 0, message: "" };
+      const [label, cls, icon] = statusMeta(st.status);
+      const iconHtml = icon ? `<i class="fi ${icon}"></i>` : "";
+      const checked = SELECTED.has(sw.id) ? "checked" : "";
+      const pct = st.progress_pct || 0;
+      const fillCls = st.status === "falha" ? "err" : (["ok", "existente"].includes(st.status) ? "done" : "");
+      const linkHtml = st.resolved_url
+        ? `<a href="${escapeHtml(st.resolved_url)}" target="_blank" rel="noopener" title="Abrir link"><i class="fi fi-sr-link-alt"></i></a>`
+        : "";
+      const shaBadge = st.sha256_ok ? ` <span class="badge b-ok"><i class="fi fi-sr-shield-check"></i> SHA256</span>` : "";
+
+      return `
+        <tr id="row-${sw.id}">
+          <td><input type="checkbox" ${checked} onchange="toggleSelect('${sw.id}', this.checked)" /></td>
+          <td>
+            <div style="font-weight:500;">${escapeHtml(sw.nome)}</div>
+            ${sw.winget_id ? `<div class="small" style="margin-top:2px;"><code>${escapeHtml(sw.winget_id)}</code></div>` : ""}
+          </td>
+          <td>
+            <div>${escapeHtml(sw.categoria)}</div>
+            <div class="small">Fase: ${escapeHtml(sw.fase_ps1)}</div>
+          </td>
+          <td><span class="badge ${cls}">${iconHtml}${label}</span>${shaBadge}</td>
+          <td class="tabular">
+            <div class="progress-bar"><div class="progress-fill ${fillCls}" style="width:${pct}%"></div></div>
+            <div class="small" style="margin-top:3px;">${pct}% ${st.total_mb ? `(${st.downloaded_mb || 0}/${st.total_mb} MB)` : (st.file_size_mb ? `(${st.file_size_mb} MB)` : "")}</div>
+          </td>
+          <td>
+            <div class="small" style="color:var(--text); font-weight:500;">${escapeHtml(st.filename || "")}</div>
+            <div class="small">${escapeHtml(st.message || sw.nota || "")}</div>
+          </td>
+          <td>
+            <div class="row" style="gap:6px;">
+              <button class="btn-sm" onclick="baixarUm('${sw.id}')" title="Baixar apenas este"><i class="fi fi-sr-download"></i></button>
+              <button class="btn-sm" onclick="abrirModalLink('${sw.id}')" title="Informar ou editar link de download"><i class="fi fi-sr-link-alt"></i></button>
+            </div>
+          </td>
+        </tr>
+      `;
+    }
+
+    function atualizarLinha(swId) {
+      const row = document.getElementById(`row-${swId}`);
+      if (!row) return;
+      const sw = CATALOGO.find(x => x.id === swId);
+      if (!sw) return;
+      row.outerHTML = criarLinhaHtml(sw);
+    }
+
+    function atualizarResumo() {
+      let ex = 0, ok = 0, dl = 0, man = 0, err = 0;
+      CATALOGO.forEach(sw => {
+        const s = (ITEMS[sw.id] || {}).status || "pendente";
+        if (s === "existente") ex++;
+        else if (s === "ok") ok++;
+        else if (s === "baixando" || s === "resolvendo") dl++;
+        else if (s === "manual") man++;
+        else if (s === "falha") err++;
+      });
+      document.getElementById("st-sel").textContent = SELECTED.size;
+      document.getElementById("st-ex").textContent = ex;
+      document.getElementById("st-ok").textContent = ok;
+      document.getElementById("st-dl").textContent = dl;
+      document.getElementById("st-man").textContent = man;
+      document.getElementById("st-err").textContent = err;
+    }
+
+    function toggleSelect(id, val) {
+      if (val) SELECTED.add(id);
+      else SELECTED.delete(id);
+      atualizarMasterCheckbox();
+      atualizarResumo();
+    }
+
+    function selecionarTodosVisiveis(val) {
+      const fst = document.getElementById("filter-status");
+      if (fst.value === "selecionados" && (!val || filtrarLista().length === 0)) {
+        // Evita que a tabela inteira desapareça ao desmarcar todos ou fique presa vazia ao marcar
+        fst.value = "todos";
+      }
+      filtrarLista().forEach(sw => {
+        if (val) SELECTED.add(sw.id);
+        else SELECTED.delete(sw.id);
+      });
+      renderTabela();
+    }
+
+    function atualizarStatusSmb(autenticado, usuario) {
+      const badge = document.getElementById("smb-session-badge");
+      const btnAuth = document.getElementById("btn-smb-auth");
+      const btnLogout = document.getElementById("btn-smb-logout");
+      if (autenticado) {
+        badge.className = "badge b-ok";
+        badge.innerHTML = `<i class="fi fi-sr-unlock"></i> TI: ${escapeHtml(usuario)}`;
+        btnAuth.style.display = "none";
+        btnLogout.style.display = "inline-flex";
+      } else {
+        badge.className = "badge b-pendente";
+        badge.innerHTML = `<i class="fi fi-sr-lock"></i> SMB não autenticado`;
+        btnAuth.style.display = "inline-flex";
+        btnLogout.style.display = "none";
+      }
+    }
+
+    function abrirModalSmbAuth(pendingAction, erroMsg = "") {
+      PENDING_SMB_ACTION = pendingAction;
+      document.getElementById("smb-auth-target").textContent = document.getElementById("destino-input").value.trim();
+      const errBox = document.getElementById("smb-auth-err");
+      if (erroMsg) {
+        errBox.textContent = erroMsg;
+        errBox.style.display = "flex";
+      } else {
+        errBox.style.display = "none";
+      }
+      document.getElementById("smb-pass").value = "";
+      const dlg = document.getElementById("modal-smb-auth");
+      if (!dlg.open) dlg.showModal();
+      setTimeout(() => {
+        const u = document.getElementById("smb-user");
+        (u.value ? document.getElementById("smb-pass") : u).focus();
+      }, 40);
+    }
+
+    function fecharModalSmbAuth() {
+      document.getElementById("smb-pass").value = "";
+      PENDING_SMB_ACTION = null;
+      document.getElementById("modal-smb-auth").close();
+    }
+
+    async function enviarAuthSmb() {
+      const btn = document.getElementById("btn-smb-submit");
+      const errBox = document.getElementById("smb-auth-err");
+      const destino = document.getElementById("destino-input").value.trim();
+      const username = document.getElementById("smb-user").value.trim();
+      const password = document.getElementById("smb-pass").value;
+
+      btn.disabled = true;
+      errBox.style.display = "none";
+      try {
+        const resp = await fetch("/api/smb/auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ destino, username, password }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          errBox.textContent = data.error || "Falha na autenticação.";
+          errBox.style.display = "flex";
+          return;
+        }
+        atualizarStatusSmb(true, data.smb_username || username);
+        const acao = PENDING_SMB_ACTION;
+        PENDING_SMB_ACTION = null;
+        document.getElementById("modal-smb-auth").close();
+        toast(`Conectado como ${data.smb_username || username}`, "fi-sr-unlock");
+
+        if (acao && acao.type === "scan") {
+          await verificarDestino();
+        } else if (acao && acao.type === "download") {
+          await iniciarDownloadCustom(acao.ids);
+        } else {
+          await verificarDestino();
+        }
+      } finally {
+        document.getElementById("smb-pass").value = "";
+        btn.disabled = false;
+      }
+    }
+
+    async function encerrarSessaoSmb() {
+      await fetch("/api/smb/logout", { method: "POST" });
+      atualizarStatusSmb(false, "");
+      document.getElementById("smb-user").value = "";
+      document.getElementById("smb-pass").value = "";
+      toast("Sessão SMB encerrada da memória", "fi-sr-lock");
+    }
+
+    async function atualizarTudo() {
+      await verificarDestino();
+      const resp = await fetch("/api/state");
+      const data = await resp.json();
+      CATALOGO = data.catalogo || CATALOGO;
+      ITEMS = data.items || ITEMS;
+      popularCategorias();
+      renderTabela();
+    }
+
+    async function verificarDestino() {
+      const btnRefresh = document.getElementById("btn-refresh");
+      const btnScan = document.getElementById("btn-scan");
+      if (btnRefresh) btnRefresh.disabled = true;
+      if (btnScan) btnScan.disabled = true;
+      try {
+        const destino = document.getElementById("destino-input").value.trim();
+        const resp = await fetch("/api/scan", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ destino }),
+        });
+        const data = await resp.json();
+        if (data.needs_auth) {
+          atualizarStatusSmb(false, "");
+          atualizarStatusDestino("", data.error);
+          abrirModalSmbAuth({ type: "scan" }, "");
+          return;
+        }
+        if (!data.ok) {
+          atualizarStatusDestino("", data.error);
+          toast("Não foi possível acessar o destino", "fi-sr-exclamation");
+        } else {
+          atualizarStatusDestino(data.destino_resolvido, "");
+          toast(`Verificação concluída: ${data.existentes} encontrado(s)`);
+        }
+        renderTabela();
+      } finally {
+        if (!IS_RUNNING) {
+          if (btnRefresh) btnRefresh.disabled = false;
+          if (btnScan) btnScan.disabled = false;
+        }
+      }
+    }
+
+    async function iniciarDownload(apenasFaltantes) {
+      let ids;
+      if (apenasFaltantes) {
+        const baseIds = SELECTED.size > 0 ? [...SELECTED] : CATALOGO.map(sw => sw.id);
+        ids = baseIds.filter(id => {
+          const st = (ITEMS[id] || {}).status || "pendente";
+          return st !== "existente" && st !== "ok" && st !== "manual";
+        });
+        if (ids.length === 0) {
+          toast(
+            SELECTED.size > 0
+              ? "Nenhum software faltante entre os selecionados"
+              : "Nenhum software faltante no catálogo",
+            "fi-sr-check"
+          );
+          return;
+        }
+      } else {
+        ids = [...SELECTED];
+        if (ids.length === 0) {
+          toast("Selecione ao menos um software na lista", "fi-sr-exclamation");
+          return;
+        }
+      }
+      iniciarDownloadCustom(ids);
+    }
+
+    function baixarUm(id) {
+      SELECTED.add(id);
+      renderTabela();
+      iniciarDownloadCustom([id]);
+    }
+
+    async function iniciarDownloadCustom(ids) {
+      const resp = await fetch("/api/download", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ids,
+          destino: document.getElementById("destino-input").value.trim(),
+          forcar_atualizacao: document.getElementById("chk-forcar").checked,
+          somente_diretos: document.getElementById("chk-diretos").checked,
+        }),
+      });
+      const data = await resp.json();
+      if (data.needs_auth) {
+        atualizarStatusSmb(false, "");
+        abrirModalSmbAuth({ type: "download", ids }, data.error || "");
+        return;
+      }
+      if (!resp.ok) {
+        toast(data.error || "Erro ao iniciar downloads", "fi-sr-exclamation");
+      } else {
+        toast(`Download iniciado (${ids.length} item(ns))`, "fi-sr-download");
+      }
+    }
+
+    async function cancelarDownload() {
+      await fetch("/api/cancel", { method: "POST" });
+      toast("Cancelamento solicitado", "fi-sr-stop");
+    }
+
+    // Drag & Drop Planilha
+    const dz = document.getElementById("dropzone");
+    const fi = document.getElementById("file-input");
+    dz.addEventListener("click", () => fi.click());
+    dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("dragover"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+    dz.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dz.classList.remove("dragover");
+      if (e.dataTransfer.files.length) enviarPlanilha(e.dataTransfer.files[0]);
+    });
+    fi.addEventListener("change", () => {
+      if (fi.files.length) enviarPlanilha(fi.files[0]);
+    });
+
+    async function enviarPlanilha(file) {
+      document.getElementById("sheet-summary").textContent = `Analisando ${file.name}...`;
+      const resp = await fetch("/api/upload-sheet", {
+        method: "POST",
+        headers: { "X-Filename": encodeURIComponent(file.name) },
+        body: file,
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        toast(data.error || "Falha ao ler planilha", "fi-sr-exclamation");
+        return;
+      }
+      LAST_SHEET = data;
+      ACTIVE_MACHINE = "TODAS";
+      aplicarDeteccaoPlanilha("TODAS");
+      document.getElementById("sheet-summary").textContent =
+        `${data.arquivo} (${data.aba}) — ${data.detectados.length} softwares`;
+      document.getElementById("sheet-result").style.display = "block";
+      renderChipsMaquinas();
+      renderAlertasPlanilha();
+      toast(`${data.detectados.length} softwares detectados da planilha`);
+    }
+
+    function aplicarDeteccaoPlanilha(maquina) {
+      if (!LAST_SHEET) return;
+      ACTIVE_MACHINE = maquina;
+      SELECTED.clear();
+      LAST_SHEET.detectados.forEach(item => {
+        if (maquina === "TODAS" || item.maquinas.includes(maquina)) {
+          SELECTED.add(item.id);
+        }
+      });
+      document.getElementById("filter-status").value = "selecionados";
+      renderChipsMaquinas();
+      renderTabela();
+    }
+
+    function renderChipsMaquinas() {
+      const box = document.getElementById("machine-chips");
+      if (!LAST_SHEET) return;
+      const maqs = ["TODAS", ...(LAST_SHEET.colunas_maquinas || [])];
+      box.innerHTML = maqs.map(m => {
+        const label = m === "TODAS" ? `Todos da planilha (${LAST_SHEET.detectados.length})` : m;
+        const active = ACTIVE_MACHINE === m ? "active" : "";
+        return `<span class="chip ${active}" onclick="aplicarDeteccaoPlanilha('${escapeJs(m)}')">${escapeHtml(label)}</span>`;
+      }).join("");
+    }
+
+    function renderAlertasPlanilha() {
+      const box = document.getElementById("sheet-alerts");
+      if (!LAST_SHEET) return;
+      let html = "";
+      if (LAST_SHEET.detectados.length) {
+        html += `<div class="alert alert-ok"><i class="fi fi-sr-check"></i> ${LAST_SHEET.detectados.length} software(s) reconhecido(s) e selecionado(s).</div>`;
+      }
+      if (LAST_SHEET.duvidas.length) {
+        html += `<div class="alert alert-warn"><i class="fi fi-sr-exclamation"></i> <strong>Sugestões:</strong> ${LAST_SHEET.duvidas.map(d =>
+          `<span>${escapeHtml(d.nome_planilha)} &rarr; <em>${escapeHtml(d.match_nome)}</em> <button class="btn-sm" onclick="aceitarSugestao('${d.match_id}')">Marcar</button></span>`
+        ).join(" | ")}</div>`;
+      }
+      if (LAST_SHEET.nao_catalogados.length) {
+        html += `<div class="alert alert-warn"><i class="fi fi-sr-exclamation"></i> <strong>Não catalogados:</strong> ${LAST_SHEET.nao_catalogados.map(n =>
+          `<span>${escapeHtml(n.nome_planilha)} <button class="btn-sm" onclick="abrirModalNovo('${escapeJs(n.nome_planilha)}','${escapeJs(n.link_planilha || "")}')">Cadastrar</button></span>`
+        ).join(" | ")}</div>`;
+      }
+      box.innerHTML = html;
+    }
+
+    function aceitarSugestao(id) {
+      SELECTED.add(id);
+      renderTabela();
+      toast("Sugestão adicionada à seleção");
+    }
+
+    // Modal PS1
+    let ULTIMO_PS1 = { filename: "instalar_softwares_lab.ps1", content: "" };
+    function abrirModalPs1() {
+      if (ACTIVE_MACHINE && ACTIVE_MACHINE !== "TODAS") {
+        document.getElementById("ps1-perfil").value = ACTIVE_MACHINE.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+      }
+      document.getElementById("modal-ps1").showModal();
+      gerarPs1(false);
+    }
+
+    async function gerarPs1(salvarEmPasta) {
+      const perfil = document.getElementById("ps1-perfil").value.trim() || "personalizado";
+      const destino = document.getElementById("destino-input").value.trim();
+      const resp = await fetch("/api/generate-ps1", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: [...SELECTED], destino, perfil, salvar_em_pasta: salvarEmPasta }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        toast(data.error || "Erro ao gerar script", "fi-sr-exclamation");
+        return;
+      }
+      ULTIMO_PS1 = data;
+      document.getElementById("ps1-preview").value = data.content;
+      document.getElementById("bat-name-hint").textContent = data.bat_filename || `instalar_softwares_${DEFAULT_PROFILE}.bat`;
+      const pastaWin = destino.startsWith("smb://")
+        ? "\\\\" + destino.slice(6).replace(/\//g, "\\")
+        : destino;
+      let scriptUnc = `.\\${data.filename}`;
+      if (destino.startsWith("smb://")) {
+        const parts = destino.slice(6).replace(/^\/+|\/+$/g, "").split("/");
+        if (parts.length >= 2) {
+          const scriptsSub = SCRIPTS_SUBPATH.replace(/^\/+|\/+$/g, "").replace(/\//g, "\\");
+          scriptUnc = `\\\\${parts[0]}\\${parts[1]}\\${scriptsSub}\\${data.filename}`;
+        }
+      }
+      document.getElementById("ps1-cmd-text").textContent =
+        `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force; & "${scriptUnc}" -PastaInstaladores "${pastaWin}"`;
+      if (salvarEmPasta) {
+        if (data.saved_smb) {
+          toast(`Salvo no Samba: ${data.bat_filename}`, "fi-sr-disk");
+        } else if (data.saved_path) {
+          toast(`Salvo localmente: ${data.bat_filename} e ${data.filename}`, "fi-sr-disk");
+        }
+      }
+    }
+
+    function _baixarTexto(conteudo, nomeArquivo, comBom = false) {
+      const blob = new Blob([(comBom ? "\uFEFF" : "") + conteudo], { type: "text/plain;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = nomeArquivo;
+      a.click();
+    }
+
+    function baixarPacoteInstalador() {
+      if (ULTIMO_PS1.bat_content && ULTIMO_PS1.bat_filename) {
+        _baixarTexto(ULTIMO_PS1.bat_content, ULTIMO_PS1.bat_filename, false);
+      }
+      setTimeout(() => {
+        _baixarTexto(ULTIMO_PS1.content, ULTIMO_PS1.filename, true);
+      }, 200);
+    }
+
+    function copiarComandoPs1() {
+      navigator.clipboard.writeText(document.getElementById("ps1-cmd-text").textContent);
+      toast("Comando copiado", "fi-sr-copy");
+    }
+
+    // Modal Novo Software + Descoberta Automática
+    let DISCOVER_CANDIDATES = [];
+
+    function abrirModalNovo(nomePref = "", urlPref = "") {
+      DISCOVER_CANDIDATES = [];
+      document.getElementById("novo-nome").value = nomePref;
+      document.getElementById("novo-url").value = urlPref;
+      document.getElementById("novo-winget").value = "";
+      document.getElementById("novo-padrao").value = "";
+      document.getElementById("novo-args").value = "";
+      document.getElementById("novo-fase").value = "silencioso";
+      document.getElementById("novo-nota").value = "";
+      document.getElementById("discover-box").style.display = "none";
+      document.getElementById("discover-list").innerHTML = "";
+      document.getElementById("modal-novo").showModal();
+      if (nomePref) {
+        detectarFontesNovo();
+      } else {
+        setTimeout(() => document.getElementById("novo-nome").focus(), 40);
+      }
+    }
+
+    function aplicarCandidatoDescoberto(idx) {
+      const c = DISCOVER_CANDIDATES[idx];
+      if (!c) return;
+      document.getElementById("novo-winget").value = c.winget_id || "";
+      document.getElementById("novo-url").value = c.url_fallback || "";
+      document.getElementById("novo-padrao").value = c.padrao_arquivo || "";
+      document.getElementById("novo-fase").value = c.fase_ps1 || "silencioso";
+      document.getElementById("novo-args").value = c.args_ps1 || "";
+      document.getElementById("novo-nota").value =
+        `Detectado via ${c.origem}` + (c.publisher ? ` (${c.publisher})` : "") + (c.versao ? ` — v${c.versao}` : "") + ".";
+      renderListaDescoberta(idx);
+    }
+
+    function renderListaDescoberta(selectedIdx) {
+      const list = document.getElementById("discover-list");
+      list.innerHTML = DISCOVER_CANDIDATES.map((c, idx) => {
+        const ativo = idx === selectedIdx;
+        const fonte = c.winget_id || c.url_fallback || "";
+        const ver = c.versao ? ` v${c.versao}` : "";
+        const dlBadge = c.download_url ? `<span class="badge b-ok">Link verificado</span>` : `<span class="badge">Candidato</span>`;
+        return `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 9px; border:1px solid ${ativo ? "var(--accent)" : "var(--border)"}; border-radius:6px; background:var(--bg);">
+            <div style="min-width:0; flex:1;">
+              <div style="font-size:0.83rem; font-weight:500;">${escapeHtml(c.nome)}${escapeHtml(ver)} <span class="badge">${escapeHtml(c.origem)}</span> ${dlBadge}</div>
+              <div class="small" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><code>${escapeHtml(fonte)}</code> ${c.filename ? "— " + escapeHtml(c.filename) : ""}</div>
+            </div>
+            <button type="button" class="btn-sm ${ativo ? "btn-primary" : ""}" onclick="aplicarCandidatoDescoberto(${idx})">${ativo ? "Selecionado" : "Usar"}</button>
+          </div>
+        `;
+      }).join("");
+    }
+
+    async function detectarFontesNovo() {
+      const nome = document.getElementById("novo-nome").value.trim();
+      const urlHint = document.getElementById("novo-url").value.trim();
+      if (!nome) {
+        toast("Digite o nome do software primeiro", "fi-sr-exclamation");
+        return;
+      }
+      const btn = document.getElementById("btn-detectar-novo");
+      const box = document.getElementById("discover-box");
+      const status = document.getElementById("discover-status");
+      btn.disabled = true;
+      box.style.display = "block";
+      status.textContent = `Buscando repositórios Winget e GitHub para "${nome}"...`;
+      document.getElementById("discover-list").innerHTML = "";
+      try {
+        const resp = await fetch("/api/discover", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ nome, url_fallback: urlHint }),
+        });
+        const data = await resp.json();
+        DISCOVER_CANDIDATES = data.candidatos || [];
+        if (DISCOVER_CANDIDATES.length === 0) {
+          status.textContent = "Nenhuma fonte automática encontrada. Você pode informar a URL manualmente ou salvar como manual.";
+          return;
+        }
+        status.textContent = `${DISCOVER_CANDIDATES.length} fonte(s) encontrada(s). A melhor opção foi preenchida automaticamente:`;
+        aplicarCandidatoDescoberto(0);
+      } catch (e) {
+        status.textContent = "Falha ao consultar fontes externas.";
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function salvarNovoSoftware() {
+      const btn = document.getElementById("btn-salvar-novo");
+      btn.disabled = true;
+      try {
+        const payload = {
+          nome: document.getElementById("novo-nome").value.trim(),
+          winget_id: document.getElementById("novo-winget").value.trim(),
+          url_fallback: document.getElementById("novo-url").value.trim(),
+          fase_ps1: document.getElementById("novo-fase").value,
+          padrao_arquivo: document.getElementById("novo-padrao").value.trim(),
+          args_ps1: document.getElementById("novo-args").value.trim(),
+          nota: document.getElementById("novo-nota").value.trim(),
+          auto_discover: true,
+        };
+        const resp = await fetch("/api/catalog/add", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          toast(data.error || "Erro ao cadastrar", "fi-sr-exclamation");
+          return;
+        }
+        CATALOGO = data.catalogo;
+        SELECTED.add(data.item.id);
+        ITEMS[data.item.id] = {
+          status: (data.item.winget_id || data.item.url_fallback) ? "pendente" : "manual",
+          progress_pct: 0,
+          message: data.item.nota,
+          resolved_url: data.item.url_fallback || "",
+        };
+        popularCategorias();
+        renderTabela();
+        document.getElementById("modal-novo").close();
+        const fonteTxt = data.item.winget_id || data.item.url_fallback;
+        toast(fonteTxt ? `"${data.item.nome}" adicionado (${fonteTxt})` : `"${data.item.nome}" adicionado ao catálogo`);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function abrirModalLink(swId) {
+      const sw = CATALOGO.find(x => x.id === swId);
+      if (!sw) return;
+      const st = ITEMS[swId] || {};
+      const atual = sw.url_fallback || st.resolved_url || "";
+      document.getElementById("link-sw-id").value = swId;
+      document.getElementById("link-sw-nome").textContent = sw.nome;
+      document.getElementById("link-sw-url").value = atual;
+      document.getElementById("link-sw-err").style.display = "none";
+      const openWrap = document.getElementById("link-sw-open-wrap");
+      const openA = document.getElementById("link-sw-open");
+      if (atual && atual.startsWith("http")) {
+        openA.href = atual;
+        openWrap.style.display = "block";
+      } else {
+        openWrap.style.display = "none";
+      }
+      document.getElementById("modal-link").showModal();
+      setTimeout(() => document.getElementById("link-sw-url").focus(), 40);
+    }
+
+    async function salvarLinkSoftware(baixarAgora) {
+      const swId = document.getElementById("link-sw-id").value;
+      const url = document.getElementById("link-sw-url").value.trim();
+      const btnSave = document.getElementById("btn-link-save");
+      const btnDl = document.getElementById("btn-link-dl");
+      const errBox = document.getElementById("link-sw-err");
+      errBox.style.display = "none";
+      if (!url) {
+        errBox.textContent = "Informe o link de download.";
+        errBox.style.display = "flex";
+        return;
+      }
+      btnSave.disabled = true;
+      btnDl.disabled = true;
+      try {
+        const resp = await fetch("/api/catalog/set-url", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: swId, url }),
+        });
+        const text = await resp.text();
+        let data = {};
+        try {
+          data = JSON.parse(text);
+        } catch {
+          errBox.textContent = resp.status === 404
+            ? "Servidor desatualizado (404). Reinicie 'python3 app.py' no terminal e tente novamente."
+            : `Erro inesperado do servidor (HTTP ${resp.status}).`;
+          errBox.style.display = "flex";
+          return;
+        }
+        if (!resp.ok || !data.ok) {
+          errBox.textContent = data.error || "Erro ao salvar link.";
+          errBox.style.display = "flex";
+          return;
+        }
+        CATALOGO = data.catalogo;
+        ITEMS[swId] = {
+          ...(ITEMS[swId] || {}),
+          status: "pendente",
+          resolved_url: url,
+          message: "Link de download salvo (pronto para baixar).",
+          progress_pct: 0,
+        };
+        renderTabela();
+        document.getElementById("modal-link").close();
+        toast("Link salvo no catálogo", "fi-sr-disk");
+        if (baixarAgora) {
+          SELECTED.add(swId);
+          renderTabela();
+          await iniciarDownloadCustom([swId]);
+        }
+      } catch (err) {
+        errBox.textContent = "Falha de conexão com o servidor local.";
+        errBox.style.display = "flex";
+      } finally {
+        btnSave.disabled = false;
+        btnDl.disabled = false;
+      }
+    }
+
+    // =========================================================================
+    // Tela Computadores (Matriz de Modelos x Softwares)
+    // =========================================================================
+    function trocarTela(tela) {
+      TELA_ATUAL = tela;
+      document.getElementById("view-downloads").style.display = tela === "downloads" ? "block" : "none";
+      document.getElementById("view-maquinas").style.display = tela === "maquinas" ? "block" : "none";
+      document.getElementById("tab-downloads").classList.toggle("active", tela === "downloads");
+      document.getElementById("tab-maquinas").classList.toggle("active", tela === "maquinas");
+      if (tela === "maquinas") {
+        carregarMaquinas();
+      }
+    }
+
+    async function carregarMaquinas() {
+      try {
+        const resp = await fetch("/api/machines");
+        if (!resp.ok) return;
+        const data = await resp.json();
+        MAQUINAS = data.maquinas || [];
+        INSTALACOES = data.instalacoes || {};
+        popularFiltroMaquinas();
+        renderMatrizMaquinas();
+      } catch (e) {}
+    }
+
+    function popularFiltroMaquinas() {
+      const sel = document.getElementById("mq-filter-machine");
+      if (!sel) return;
+      const atual = sel.value || "todas";
+      sel.innerHTML = '<option value="todas">Todos os modelos</option>' +
+        MAQUINAS.map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.nome)}</option>`).join("");
+      if (atual === "todas" || MAQUINAS.some(m => m.id === atual)) {
+        sel.value = atual;
+      }
+    }
+
+    function renderMatrizMaquinas() {
+      const thead = document.getElementById("mq-thead");
+      const tbody = document.getElementById("mq-tbody");
+      if (!thead || !tbody) return;
+
+      const q = (document.getElementById("mq-search").value || "").trim().toLowerCase();
+      const fMaq = document.getElementById("mq-filter-machine").value;
+      const fSt = document.getElementById("mq-filter-status").value;
+      const fCat = document.getElementById("mq-filter-cat").value;
+
+      const maquinasVisiveis = fMaq === "todas" ? MAQUINAS : MAQUINAS.filter(m => m.id === fMaq);
+
+      // Estatísticas gerais
+      let totalOk = 0;
+      let totalErr = 0;
+      MAQUINAS.forEach(m => {
+        const inst = INSTALACOES[m.id] || {};
+        Object.values(inst).forEach(r => {
+          if (r.status === "instalado") totalOk++;
+          else if (r.status === "erro") totalErr++;
+        });
+      });
+      document.getElementById("mq-st-modelos").textContent = MAQUINAS.length;
+      document.getElementById("mq-st-sw").textContent = CATALOGO.length;
+      document.getElementById("mq-st-ok").textContent = totalOk;
+      document.getElementById("mq-st-err").textContent = totalErr;
+
+      // Cabeçalho com progresso por máquina
+      thead.innerHTML = `
+        <tr>
+          <th>Software</th>
+          ${maquinasVisiveis.map(m => {
+            const inst = INSTALACOES[m.id] || {};
+            const qtdOk = CATALOGO.filter(sw => (inst[sw.id] || {}).status === "instalado").length;
+            const qtdErr = CATALOGO.filter(sw => (inst[sw.id] || {}).status === "erro").length;
+            const pct = CATALOGO.length ? Math.round((qtdOk / CATALOGO.length) * 100) : 0;
+            return `
+              <th class="col-machine">
+                <div style="font-weight:600; color:var(--text); font-size:0.8rem; margin-bottom:4px;">${escapeHtml(m.nome)}</div>
+                <div class="progress-bar" style="width:100%; height:5px; margin-bottom:4px;"><div class="progress-fill done" style="width:${pct}%"></div></div>
+                <div class="small tabular" style="margin-bottom:6px;">
+                  ${qtdOk}/${CATALOGO.length} (${pct}%)${qtdErr ? ` &middot; <span style="color:var(--red);">${qtdErr} erro</span>` : ""}
+                </div>
+                <div class="row" style="justify-content:center; gap:4px;">
+                  <button class="btn-sm" onclick="gerarPs1FaltantesMaquina('${m.id}')" title="Gerar .bat/.ps1 apenas dos softwares faltantes neste modelo"><i class="fi fi-sr-terminal"></i></button>
+                  <button class="btn-sm" onclick="removerMaquina('${m.id}','${escapeJs(m.nome)}')" title="Remover modelo"><i class="fi fi-sr-trash"></i></button>
+                </div>
+              </th>
+            `;
+          }).join("")}
+        </tr>
+      `;
+
+      // Filtra linhas de softwares
+      const swsVisiveis = CATALOGO.filter(sw => {
+        if (q && !sw.nome.toLowerCase().includes(q) && !(sw.aliases || []).some(a => a.includes(q))) return false;
+        if (fCat !== "todas" && sw.categoria !== fCat) return false;
+        if (fSt !== "todos" && maquinasVisiveis.length > 0) {
+          const statuses = maquinasVisiveis.map(m => ((INSTALACOES[m.id] || {})[sw.id] || {}).status || "pendente");
+          if (fSt === "instalados" && !statuses.some(s => s === "instalado")) return false;
+          if (fSt === "faltantes" && !statuses.some(s => s !== "instalado")) return false;
+          if (fSt === "erros" && !statuses.some(s => s === "erro")) return false;
+        }
+        return true;
+      });
+
+      if (maquinasVisiveis.length === 0) {
+        tbody.innerHTML = `<tr><td style="padding:24px; color:var(--text-muted);">Nenhum modelo cadastrado. Clique em <strong>Nova máquina</strong> para começar.</td></tr>`;
+        return;
+      }
+      if (swsVisiveis.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="${maquinasVisiveis.length + 1}" style="text-align:center; padding:24px; color:var(--text-muted);">Nenhum software corresponde aos filtros selecionados.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = swsVisiveis.map(sw => `
+        <tr>
+          <td>
+            <div style="font-weight:500;">${escapeHtml(sw.nome)}</div>
+            <div class="small">${escapeHtml(sw.categoria)}</div>
+          </td>
+          ${maquinasVisiveis.map(m => {
+            const reg = (INSTALACOES[m.id] || {})[sw.id] || { status: "pendente", motivo: "" };
+            const isOk = reg.status === "instalado";
+            const isErr = reg.status === "erro";
+            const tip = reg.motivo
+              ? `${reg.motivo}${reg.atualizado_em ? " (" + reg.atualizado_em + ")" : ""}`
+              : (reg.atualizado_em ? `Atualizado em ${reg.atualizado_em}` : "Clique no ícone para detalhes ou registrar erro");
+            return `
+              <td class="col-cell">
+                <div class="cell-ctrl" title="${escapeHtml(tip)}">
+                  <input type="checkbox" ${isOk ? "checked" : ""} onchange="toggleMaquinaSoftware('${m.id}', '${sw.id}', this.checked)" />
+                  ${isErr
+                    ? `<button type="button" class="badge b-falha" style="cursor:pointer;" onclick="abrirModalCelula('${m.id}','${sw.id}')"><i class="fi fi-sr-exclamation"></i> Erro</button>`
+                    : `<button type="button" class="cell-note-btn" onclick="abrirModalCelula('${m.id}','${sw.id}')" title="Detalhes / registrar erro"><i class="fi fi-sr-info"></i></button>`
+                  }
+                </div>
+              </td>
+            `;
+          }).join("")}
+        </tr>
+      `).join("");
+    }
+
+    async function toggleMaquinaSoftware(machineId, softwareId, checked) {
+      const status = checked ? "instalado" : "pendente";
+      const resp = await fetch("/api/machines/toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ machine_id: machineId, software_id: softwareId, status, motivo: "" }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) {
+        toast(data.error || "Erro ao atualizar status", "fi-sr-exclamation");
+        renderMatrizMaquinas();
+        return;
+      }
+      MAQUINAS = data.maquinas;
+      INSTALACOES = data.instalacoes;
+      renderMatrizMaquinas();
+    }
+
+    function abrirModalNovaMaquina() {
+      document.getElementById("mq-novo-nome").value = "";
+      document.getElementById("mq-novo-desc").value = "";
+      document.getElementById("modal-add-machine").showModal();
+      setTimeout(() => document.getElementById("mq-novo-nome").focus(), 40);
+    }
+
+    async function salvarNovaMaquina() {
+      const btn = document.getElementById("btn-mq-add");
+      const nome = document.getElementById("mq-novo-nome").value.trim();
+      const descricao = document.getElementById("mq-novo-desc").value.trim();
+      if (!nome) return;
+      btn.disabled = true;
+      try {
+        const resp = await fetch("/api/machines/add", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ nome, descricao }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          toast(data.error || "Erro ao adicionar máquina", "fi-sr-exclamation");
+          return;
+        }
+        MAQUINAS = data.maquinas;
+        INSTALACOES = data.instalacoes;
+        popularFiltroMaquinas();
+        renderMatrizMaquinas();
+        document.getElementById("modal-add-machine").close();
+        toast(`Modelo "${nome}" adicionado`);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function removerMaquina(id, nome) {
+      if (!confirm(`Remover o modelo "${nome}" e todo o seu histórico de instalações?`)) return;
+      const resp = await fetch("/api/machines/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) {
+        toast(data.error || "Erro ao remover máquina", "fi-sr-exclamation");
+        return;
+      }
+      MAQUINAS = data.maquinas;
+      INSTALACOES = data.instalacoes;
+      popularFiltroMaquinas();
+      renderMatrizMaquinas();
+      toast(`Modelo "${nome}" removido`, "fi-sr-trash");
+    }
+
+    function abrirModalCelula(machineId, softwareId) {
+      const m = MAQUINAS.find(x => x.id === machineId);
+      const sw = CATALOGO.find(x => x.id === softwareId);
+      if (!m || !sw) return;
+      const reg = (INSTALACOES[machineId] || {})[softwareId] || { status: "pendente", motivo: "" };
+      document.getElementById("cell-mq-id").value = machineId;
+      document.getElementById("cell-sw-id").value = softwareId;
+      document.getElementById("cell-mq-nome").textContent = m.nome;
+      document.getElementById("cell-sw-nome").textContent = sw.nome;
+      document.getElementById("cell-status").value = reg.status || "pendente";
+      document.getElementById("cell-motivo").value = reg.motivo || "";
+      const meta = [];
+      if (reg.origem) meta.push(`Origem: ${reg.origem}`);
+      if (reg.hostname) meta.push(`Hostname: ${reg.hostname}`);
+      if (reg.atualizado_em) meta.push(`Atualizado: ${reg.atualizado_em}`);
+      document.getElementById("cell-meta").textContent = meta.join(" | ");
+      document.getElementById("modal-cell-status").showModal();
+    }
+
+    async function salvarStatusCelula() {
+      const machine_id = document.getElementById("cell-mq-id").value;
+      const software_id = document.getElementById("cell-sw-id").value;
+      const status = document.getElementById("cell-status").value;
+      const motivo = document.getElementById("cell-motivo").value.trim();
+      const resp = await fetch("/api/machines/toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ machine_id, software_id, status, motivo }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) {
+        toast(data.error || "Erro ao salvar", "fi-sr-exclamation");
+        return;
+      }
+      MAQUINAS = data.maquinas;
+      INSTALACOES = data.instalacoes;
+      renderMatrizMaquinas();
+      document.getElementById("modal-cell-status").close();
+      toast("Status atualizado");
+    }
+
+    function gerarPs1FaltantesMaquina(machineId) {
+      const m = MAQUINAS.find(x => x.id === machineId);
+      if (!m) return;
+      const inst = INSTALACOES[machineId] || {};
+      const faltantes = CATALOGO.filter(sw => (inst[sw.id] || {}).status !== "instalado").map(sw => sw.id);
+      if (faltantes.length === 0) {
+        toast(`Todos os softwares já estão marcados como instalados em "${m.nome}"`, "fi-sr-check");
+        return;
+      }
+      SELECTED = new Set(faltantes);
+      document.getElementById("ps1-perfil").value = m.id;
+      document.getElementById("modal-ps1").showModal();
+      gerarPs1(false);
+      toast(`Script gerado com ${faltantes.length} faltante(s) para ${m.nome}`, "fi-sr-terminal");
+    }
+
+    document.getElementById("mq-sheet-input").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const resp = await fetch("/api/machines/import-sheet", {
+          method: "POST",
+          headers: { "X-Filename": encodeURIComponent(file.name) },
+          body: file,
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          toast(data.error || "Erro ao importar planilha", "fi-sr-exclamation");
+          return;
+        }
+        MAQUINAS = data.maquinas;
+        INSTALACOES = data.instalacoes;
+        popularFiltroMaquinas();
+        renderMatrizMaquinas();
+        toast(`Importado: +${data.novas_maquinas} modelo(s), +${data.novas_marcacoes} marcação(ões)`);
+      } finally {
+        e.target.value = "";
+      }
+    });
+
+    function escapeHtml(s) {
+      return String(s || "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    }
+    function escapeJs(s) {
+      return String(s || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    }
+
+    carregarEstadoInicial();
+  </script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "app_title": "Gerenciador de Softwares para Laboratórios",
+  "default_destino": "smb://192.168.0.10/Softwares/Instaladores",
+  "scripts_share_subpath": "Scripts",
+  "log_dir_windows": "C:\\Logs_Softwares",
+  "default_profile": "lab_padrao",
+  "default_machines": []
+}

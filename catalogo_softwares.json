@@ -1,0 +1,1287 @@
+[
+  {
+    "id": "java_jre_8",
+    "nome": "Java Runtime",
+    "aliases": [
+      "java runtime",
+      "jre",
+      "jre 8",
+      "java jre"
+    ],
+    "categoria": "Runtime / Base",
+    "winget_id": "Oracle.JavaRuntimeEnvironment",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "JRE 8 x64 (necessário para BrModelo/ArgoUML).",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*jre*windows*x64*.exe",
+    "args_ps1": "/s",
+    "ordem": 10
+  },
+  {
+    "id": "java_jdk_23",
+    "nome": "Java JDK 23",
+    "aliases": [
+      "java jdk 23",
+      "jdk 23",
+      "java 23"
+    ],
+    "categoria": "Runtime / Base",
+    "winget_id": "Oracle.JDK.23",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "23",
+    "nota": "Oracle JDK 23 x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*jdk-23*windows*x64*.*",
+    "args_ps1": "/qn /norestart",
+    "ordem": 11
+  },
+  {
+    "id": "java_jdk_21",
+    "nome": "Java JDK 21 LTS",
+    "aliases": [
+      "jdk 21",
+      "jdk 21 lts",
+      "jdk (adicionado ao path) 21 lts",
+      "java jdk 21"
+    ],
+    "categoria": "Runtime / Base",
+    "winget_id": "Oracle.JDK.21",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "21",
+    "nota": "Oracle JDK 21 LTS x64 (MSI adiciona ao PATH automaticamente).",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*jdk-21*windows-x64*.msi",
+    "args_ps1": "/qn /norestart",
+    "ordem": 12
+  },
+  {
+    "id": "dotnet_8",
+    "nome": ".NET Desktop Runtime 8 (x64)",
+    "aliases": [
+      ".net (x64) 8",
+      ".net 8",
+      "dotnet 8",
+      ".net desktop runtime 8"
+    ],
+    "categoria": "Runtime / Base",
+    "winget_id": "Microsoft.DotNet.DesktopRuntime.8",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": ".NET 8 Desktop Runtime Windows x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*windowsdesktop-runtime-8*.exe",
+    "args_ps1": "/install /quiet /norestart",
+    "ordem": 13
+  },
+  {
+    "id": "python_3",
+    "nome": "Python 3 (x64)",
+    "aliases": [
+      "python x64 3",
+      "python 3",
+      "python"
+    ],
+    "categoria": "Runtime / Base",
+    "winget_id": "Python.Python.3.13",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Python 3 x64 oficial (instalado para todos usuários e adicionado ao PATH).",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*python-3.*-amd64.exe",
+    "args_ps1": "/quiet InstallAllUsers=1 PrependPath=1 Include_test=0",
+    "ordem": 14
+  },
+  {
+    "id": "nodejs_lts",
+    "nome": "Node.js",
+    "aliases": [
+      "node.js",
+      "node",
+      "nodejs",
+      "node (adicionado ao path)"
+    ],
+    "categoria": "Runtime / Base",
+    "winget_id": "OpenJS.NodeJS.LTS",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Versão LTS oficial Windows x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*node-v*-x64.msi",
+    "args_ps1": "/qn /norestart",
+    "ordem": 15
+  },
+  {
+    "id": "php_83",
+    "nome": "PHP",
+    "aliases": [
+      "php",
+      "php 8.3",
+      "php (instalado em local diferente do xampp e adicionado ao path)"
+    ],
+    "categoria": "Runtime / Base",
+    "winget_id": "PHP.PHP.8.3",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Build oficial Windows x64 (ZIP); extraído em C:\\php e adicionado ao PATH.",
+    "fase_ps1": "portatil",
+    "padrao_arquivo": "*php*x64*.zip",
+    "args_ps1": "",
+    "portable": {
+      "tipo": "zip",
+      "destino": "C:\\php",
+      "add_path": "C:\\php"
+    },
+    "ordem": 16
+  },
+  {
+    "id": "git",
+    "nome": "Git",
+    "aliases": [
+      "git",
+      "git for windows"
+    ],
+    "categoria": "Runtime / Base",
+    "winget_id": "Git.Git",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Instalador oficial Windows x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*Git-*-64-bit.exe",
+    "args_ps1": "/VERYSILENT /NORESTART /NOCANCEL /SP-",
+    "ordem": 17
+  },
+  {
+    "id": "xampp",
+    "nome": "XAMPP",
+    "aliases": [
+      "xampp"
+    ],
+    "categoria": "Runtime / Base",
+    "winget_id": "ApacheFriends.Xampp.8.2",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "XAMPP com PHP 8.2 Windows x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*xampp-windows-x64-*.exe",
+    "args_ps1": "--mode unattended --unattendedmodeui none",
+    "ordem": 18
+  },
+  {
+    "id": "composer",
+    "nome": "Composer",
+    "aliases": [
+      "composer",
+      "composer (adicionado ao path)"
+    ],
+    "categoria": "Runtime / Base",
+    "winget_id": "",
+    "url_fallback": "https://getcomposer.org/Composer-Setup.exe",
+    "nome_preferido": "Composer-Setup.exe",
+    "filtro": "",
+    "nota": "Instalador oficial Windows; requer PHP instalado antes.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*Composer-Setup*.exe",
+    "args_ps1": "/VERYSILENT /SUPPRESSMSGBOXES /ALLUSERS",
+    "ordem": 19
+  },
+  {
+    "id": "flutter",
+    "nome": "Flutter",
+    "aliases": [
+      "flutter",
+      "flutter (dart e extensoes vscode)"
+    ],
+    "categoria": "Runtime / Base",
+    "winget_id": "Google.Flutter",
+    "url_fallback": "https://storage.googleapis.com/flutter_infra_release/releases/releases_windows.json",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "SDK oficial Windows x64 (stable); extraído em C:\\src\\flutter e adicionado ao PATH.",
+    "fase_ps1": "portatil",
+    "padrao_arquivo": "*flutter*windows*.zip",
+    "args_ps1": "",
+    "portable": {
+      "tipo": "zip",
+      "destino": "C:\\src",
+      "add_path": "C:\\src\\flutter\\bin"
+    },
+    "ordem": 20
+  },
+  {
+    "id": "vscode",
+    "nome": "Visual Studio Code",
+    "aliases": [
+      "visual studio code",
+      "vscode",
+      "vs code"
+    ],
+    "categoria": "IDE / Editor",
+    "winget_id": "Microsoft.VisualStudioCode",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Instalador System/User Windows x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*VSCode*Setup-x64-*.exe",
+    "args_ps1": "/VERYSILENT /MERGETASKS=!runcode,addcontextmenufiles,addcontextmenufolders,addtopath",
+    "ordem": 30
+  },
+  {
+    "id": "cursor",
+    "nome": "Cursor",
+    "aliases": [
+      "cursor"
+    ],
+    "categoria": "IDE / Editor",
+    "winget_id": "Anysphere.Cursor",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Editor Cursor Windows x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*Cursor*Setup*.exe",
+    "args_ps1": "/verysilent",
+    "ordem": 31
+  },
+  {
+    "id": "notepadpp",
+    "nome": "Notepad++",
+    "aliases": [
+      "notepad++",
+      "notepad ++",
+      "notepad plus plus"
+    ],
+    "categoria": "IDE / Editor",
+    "winget_id": "Notepad++.Notepad++",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Notepad++ x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*npp.*.Installer.x64.exe",
+    "args_ps1": "/S",
+    "ordem": 32
+  },
+  {
+    "id": "arduino_ide",
+    "nome": "Arduino IDE",
+    "aliases": [
+      "arduino ide",
+      "arduino"
+    ],
+    "categoria": "IDE / Editor",
+    "winget_id": "ArduinoSA.IDE.stable",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Preserva o instalador 2.3.11 se já estiver na pasta.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*arduino-ide*Windows_64bit.*",
+    "args_ps1": "/S",
+    "ordem": 33
+  },
+  {
+    "id": "android_studio",
+    "nome": "Android Studio",
+    "aliases": [
+      "android studio"
+    ],
+    "categoria": "IDE / Editor",
+    "winget_id": "Google.AndroidStudio",
+    "url_fallback": "https://developer.android.com/studio",
+    "nome_preferido": "android-studio-rabbit2-patch2-windows.exe",
+    "filtro": "",
+    "nota": "Preserva o instalador homologado se já estiver na pasta.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*android-studio*windows.exe",
+    "args_ps1": "/S",
+    "ordem": 34
+  },
+  {
+    "id": "netbeans",
+    "nome": "Apache NetBeans 23",
+    "aliases": [
+      "apache netbeans 23",
+      "netbeans",
+      "apache netbeans"
+    ],
+    "categoria": "IDE / Editor",
+    "winget_id": "Apache.NetBeans",
+    "url_fallback": "https://netbeans.apache.org/front/main/",
+    "nome_preferido": "",
+    "filtro": "23",
+    "nota": "Busca versão 23; conferir build.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*Apache-NetBeans-23*.exe",
+    "args_ps1": "--silent",
+    "ordem": 35
+  },
+  {
+    "id": "eclipse_java",
+    "nome": "Eclipse IDE for Java",
+    "aliases": [
+      "eclipse - ide for java",
+      "eclipse",
+      "eclipse ide"
+    ],
+    "categoria": "IDE / Editor",
+    "winget_id": "EclipseFoundation.Eclipse.Java",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Eclipse IDE for Java Developers (ZIP extraído em C:\\Tools\\Eclipse).",
+    "fase_ps1": "portatil",
+    "padrao_arquivo": "*eclipse-java*win32-x86_64.zip",
+    "args_ps1": "",
+    "portable": {
+      "tipo": "zip",
+      "destino": "C:\\Tools\\Eclipse",
+      "add_path": ""
+    },
+    "ordem": 36
+  },
+  {
+    "id": "intellij",
+    "nome": "IntelliJ IDEA",
+    "aliases": [
+      "intellij",
+      "intellij idea",
+      "intellij idea community"
+    ],
+    "categoria": "IDE / Editor",
+    "winget_id": "JetBrains.IntelliJIDEA.Community",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Edição Community gratuita.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*idea*.exe",
+    "args_ps1": "/S",
+    "ordem": 37
+  },
+  {
+    "id": "pycharm",
+    "nome": "PyCharm",
+    "aliases": [
+      "pycharm",
+      "pycharm community"
+    ],
+    "categoria": "IDE / Editor",
+    "winget_id": "JetBrains.PyCharm.Community",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Edição Community gratuita.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*pycharm-community-*.exe",
+    "args_ps1": "/S",
+    "ordem": 38
+  },
+  {
+    "id": "codeblocks",
+    "nome": "Code::Blocks",
+    "aliases": [
+      "codeblocks",
+      "code::blocks",
+      "codeblocks (linguagem c)"
+    ],
+    "categoria": "IDE / Editor",
+    "winget_id": "CodeBlocks.CodeBlocks",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Inclui compilador MinGW na versão padrão.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*codeblocks*setup.exe",
+    "args_ps1": "/S",
+    "ordem": 39
+  },
+  {
+    "id": "devcpp",
+    "nome": "Dev-C++",
+    "aliases": [
+      "dev-c++",
+      "dev c++",
+      "devcpp"
+    ],
+    "categoria": "IDE / Editor",
+    "winget_id": "Embarcadero.Dev-C++",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Embarcadero Dev-C++ para Windows.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*Dev-Cpp*Setup.exe",
+    "args_ps1": "/S",
+    "ordem": 40
+  },
+  {
+    "id": "r_lang",
+    "nome": "R",
+    "aliases": [
+      "r",
+      "r project"
+    ],
+    "categoria": "IDE / Editor",
+    "winget_id": "RProject.R",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "R para Windows x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*R-4.*-win.exe",
+    "args_ps1": "/VERYSILENT /NORESTART",
+    "ordem": 41
+  },
+  {
+    "id": "rstudio",
+    "nome": "RStudio",
+    "aliases": [
+      "rstudio",
+      "r studio"
+    ],
+    "categoria": "IDE / Editor",
+    "winget_id": "Posit.RStudio",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "RStudio Desktop gratuito.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*RStudio-*.exe",
+    "args_ps1": "/S",
+    "ordem": 42
+  },
+  {
+    "id": "mongodb",
+    "nome": "MongoDB",
+    "aliases": [
+      "mongodb",
+      "mongodb server"
+    ],
+    "categoria": "Banco de Dados / API",
+    "winget_id": "MongoDB.Server",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "MongoDB Community Server x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*mongodb-windows-x86_64-*.msi",
+    "args_ps1": "/qn /norestart ADDLOCAL=\"ServerService\"",
+    "ordem": 50
+  },
+  {
+    "id": "mongodb_compass",
+    "nome": "MongoDB Compass",
+    "aliases": [
+      "mongodb compass"
+    ],
+    "categoria": "Banco de Dados / API",
+    "winget_id": "MongoDB.Compass.Full",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Cliente gráfico oficial do MongoDB.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*mongodb-compass*x64*.*",
+    "args_ps1": "/qn /norestart",
+    "ordem": 51
+  },
+  {
+    "id": "mysql_workbench",
+    "nome": "MySQL Workbench",
+    "aliases": [
+      "mysql workbench"
+    ],
+    "categoria": "Banco de Dados / API",
+    "winget_id": "Oracle.MySQLWorkbench",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Instalador oficial Windows x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*mysql-workbench*.msi",
+    "args_ps1": "/qn /norestart",
+    "ordem": 52
+  },
+  {
+    "id": "postman",
+    "nome": "Postman",
+    "aliases": [
+      "postman"
+    ],
+    "categoria": "Banco de Dados / API",
+    "winget_id": "Postman.Postman",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Instalador oficial Windows x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*Postman*.exe",
+    "args_ps1": "-s",
+    "ordem": 53
+  },
+  {
+    "id": "drawio",
+    "nome": "draw.io Desktop",
+    "aliases": [
+      "draw.io",
+      "draw.io desktop",
+      "drawio"
+    ],
+    "categoria": "Engenharia / Modelagem",
+    "winget_id": "JGraph.Draw",
+    "url_fallback": "",
+    "nome_preferido": "draw.io-32.7.4-windows-installer.exe",
+    "filtro": "",
+    "nota": "Preserva 32.7.4 se já estiver na pasta.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*draw.io*windows-installer.exe",
+    "args_ps1": "/S",
+    "ordem": 60
+  },
+  {
+    "id": "argouml",
+    "nome": "ArgoUML 0.34",
+    "aliases": [
+      "argouml",
+      "argo uml",
+      "argo uml 0.34",
+      "argouml 0.34"
+    ],
+    "categoria": "Engenharia / Modelagem",
+    "winget_id": "",
+    "url_fallback": "https://argouml-tigris-org.github.io/tigris/argouml/",
+    "nome_preferido": "ArgoUML-0.34-setup.exe",
+    "filtro": "ArgoUML-0\\.34.*setup\\.exe",
+    "nota": "Preferir exatamente a versão 0.34.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*ArgoUML-0.34*setup.exe",
+    "args_ps1": "/S",
+    "ordem": 61
+  },
+  {
+    "id": "brmodelo",
+    "nome": "BrModelo",
+    "aliases": [
+      "brmodelo",
+      "br modelo"
+    ],
+    "categoria": "Engenharia / Modelagem",
+    "winget_id": "",
+    "url_fallback": "https://sourceforge.net/projects/brmodelo/files/latest/download",
+    "nome_preferido": "brModelo.jar",
+    "filtro": "",
+    "nota": "Fornecido em JAR; requer Java Runtime instalado.",
+    "fase_ps1": "portatil",
+    "padrao_arquivo": "*brModelo*.jar",
+    "args_ps1": "",
+    "portable": {
+      "tipo": "jar_brmodelo",
+      "destino": "C:\\Tools\\BrModelo"
+    },
+    "ordem": 62
+  },
+  {
+    "id": "pencil",
+    "nome": "Pencil",
+    "aliases": [
+      "pencil",
+      "evolus pencil"
+    ],
+    "categoria": "Engenharia / Modelagem",
+    "winget_id": "Evolus.Pencil",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Evolus Pencil para prototipação de interfaces.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*Pencil*.exe",
+    "args_ps1": "/S",
+    "ordem": 63
+  },
+  {
+    "id": "visual_paradigm",
+    "nome": "Visual Paradigm Community",
+    "aliases": [
+      "visual paradigm",
+      "visual paradigm community"
+    ],
+    "categoria": "Engenharia / Modelagem",
+    "winget_id": "VisualParadigm.Community",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Edição Community Windows x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*Visual_Paradigm*Win64.exe",
+    "args_ps1": "-q",
+    "ordem": 64
+  },
+  {
+    "id": "ganttproject",
+    "nome": "GanttProject",
+    "aliases": [
+      "ganttproject",
+      "gantt project",
+      "gantproject"
+    ],
+    "categoria": "Engenharia / Modelagem",
+    "winget_id": "GanttProject.GanttProject",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Instalador oficial Windows.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*ganttproject-*.exe",
+    "args_ps1": "/S",
+    "ordem": 65
+  },
+  {
+    "id": "portugol",
+    "nome": "Portugol Studio",
+    "aliases": [
+      "portugol studio",
+      "portugolstudio"
+    ],
+    "categoria": "Engenharia / Modelagem",
+    "winget_id": "",
+    "url_fallback": "https://univali-lite.github.io/Portugol-Studio/",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Instalador Windows.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*portugol-studio-*.exe",
+    "args_ps1": "/S",
+    "ordem": 66
+  },
+  {
+    "id": "pseint",
+    "nome": "PSeInt",
+    "aliases": [
+      "pseint"
+    ],
+    "categoria": "Engenharia / Modelagem",
+    "winget_id": "",
+    "url_fallback": "https://sourceforge.net/projects/pseint/files/latest/download",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Instalador Windows via SourceForge oficial.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*pseint-w64-*.exe",
+    "args_ps1": "/S",
+    "ordem": 67
+  },
+  {
+    "id": "visualg",
+    "nome": "Visualg",
+    "aliases": [
+      "visualg"
+    ],
+    "categoria": "Engenharia / Modelagem",
+    "winget_id": "",
+    "url_fallback": "https://sourceforge.net/projects/visualg30/files/latest/download",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Portátil (.rar/.zip) extraído em C:\\Tools\\Visualg.",
+    "fase_ps1": "portatil",
+    "padrao_arquivo": "*visualg*.*",
+    "args_ps1": "",
+    "portable": {
+      "tipo": "archive",
+      "destino": "C:\\Tools\\Visualg",
+      "add_path": ""
+    },
+    "ordem": 68,
+    "preferir_url_fallback": true
+  },
+  {
+    "id": "geogebra",
+    "nome": "GeoGebra",
+    "aliases": [
+      "geogebra",
+      "geogebra classic"
+    ],
+    "categoria": "Engenharia / Modelagem",
+    "winget_id": "GeoGebra.Classic",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "GeoGebra Classic 6 para Windows.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*GeoGebra*Installer*.exe",
+    "args_ps1": "/S",
+    "ordem": 69
+  },
+  {
+    "id": "scilab",
+    "nome": "Scilab 2026.0.0",
+    "aliases": [
+      "scilab",
+      "scilab 2026.0.0"
+    ],
+    "categoria": "Engenharia / Modelagem",
+    "winget_id": "",
+    "url_fallback": "https://www.scilab.org/download",
+    "nome_preferido": "",
+    "filtro": "scilab-2026\\.0\\.0.*64\\.exe",
+    "nota": "Selecionar 2026.0.0 Windows x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*scilab*x64.exe",
+    "args_ps1": "/VERYSILENT /NORESTART",
+    "ordem": 70
+  },
+  {
+    "id": "qgis",
+    "nome": "QGIS",
+    "aliases": [
+      "qgis",
+      "qgis ltr"
+    ],
+    "categoria": "Engenharia / Modelagem",
+    "winget_id": "OSGeo.QGIS_LTR",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Versão Long Term Release (LTR) recomendada para laboratórios.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*QGIS-OSGeo4W-*.msi",
+    "args_ps1": "/qn /norestart",
+    "ordem": 71
+  },
+  {
+    "id": "kicad",
+    "nome": "KiCad",
+    "aliases": [
+      "kicad"
+    ],
+    "categoria": "Engenharia / Modelagem",
+    "winget_id": "KiCad.KiCad",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Instalador oficial Windows x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*kicad-*-x86_64.exe",
+    "args_ps1": "/S",
+    "ordem": 72
+  },
+  {
+    "id": "blender",
+    "nome": "Blender",
+    "aliases": [
+      "blender"
+    ],
+    "categoria": "Engenharia / Modelagem",
+    "winget_id": "BlenderFoundation.Blender",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Instalador oficial Windows x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*blender-*-windows-x64.msi",
+    "args_ps1": "/qn /norestart",
+    "ordem": 73
+  },
+  {
+    "id": "stellarium",
+    "nome": "Stellarium",
+    "aliases": [
+      "stellarium"
+    ],
+    "categoria": "Engenharia / Modelagem",
+    "winget_id": "Stellarium.Stellarium",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Instalador Windows x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*stellarium-*-win64.exe",
+    "args_ps1": "/VERYSILENT /NORESTART",
+    "ordem": 74
+  },
+  {
+    "id": "docker_desktop",
+    "nome": "Docker Desktop",
+    "aliases": [
+      "docker desktop",
+      "docker"
+    ],
+    "categoria": "Infraestrutura / Utilitários",
+    "winget_id": "Docker.DockerDesktop",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Instalador oficial Windows x64 via Winget.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*Docker Desktop Installer*.exe",
+    "args_ps1": "install --quiet --accept-license",
+    "ordem": 80
+  },
+  {
+    "id": "virtualbox",
+    "nome": "VirtualBox",
+    "aliases": [
+      "virtualbox",
+      "virtual box",
+      "virtual box (com configuracao de rede de hospedeiro revisada)"
+    ],
+    "categoria": "Infraestrutura / Utilitários",
+    "winget_id": "Oracle.VirtualBox",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Oracle VirtualBox para Windows hosts.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*VirtualBox-*-Win.exe",
+    "args_ps1": "--silent --ignore-reboot",
+    "ordem": 81
+  },
+  {
+    "id": "github_desktop",
+    "nome": "GitHub Desktop",
+    "aliases": [
+      "github desktop"
+    ],
+    "categoria": "Infraestrutura / Utilitários",
+    "winget_id": "GitHub.GitHubDesktop",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Instalador oficial Windows x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*GitHubDesktopSetup-x64.exe",
+    "args_ps1": "-s",
+    "ordem": 82
+  },
+  {
+    "id": "unity_hub",
+    "nome": "Unity Hub",
+    "aliases": [
+      "unity hub",
+      "unity 3d",
+      "unity"
+    ],
+    "categoria": "Infraestrutura / Utilitários",
+    "winget_id": "Unity.UnityHub",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Gerenciador Unity; o Editor deve ser instalado via Hub.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*UnityHubSetup*.exe",
+    "args_ps1": "/S",
+    "ordem": 83
+  },
+  {
+    "id": "seb",
+    "nome": "Safe Exam Browser",
+    "aliases": [
+      "safe exam browser",
+      "seb"
+    ],
+    "categoria": "Infraestrutura / Utilitários",
+    "winget_id": "",
+    "url_fallback": "https://github.com/SafeExamBrowser/seb-win-refactoring/releases/latest",
+    "nome_preferido": "",
+    "filtro": "SEB_.*SetupBundle\\.exe",
+    "nota": "Instalador Windows x64 via GitHub Releases oficial.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*SEB_*SetupBundle.exe",
+    "args_ps1": "/quiet /norestart",
+    "ordem": 84
+  },
+  {
+    "id": "filezilla",
+    "nome": "FileZilla Client",
+    "aliases": [
+      "filezilla",
+      "filezilla client"
+    ],
+    "categoria": "Infraestrutura / Utilitários",
+    "winget_id": "",
+    "url_fallback": "https://download.filezilla-project.org/client/FileZilla_3.72.1_win64_sponsored2-setup.exe",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Baixar manualmente pelo navegador em https://filezilla-project.org/download.php?platform=win64 (apenas Client).",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*FileZilla*win64*setup.exe",
+    "args_ps1": "/S",
+    "ordem": 85,
+    "preferir_url_fallback": true
+  },
+  {
+    "id": "cutepdf",
+    "nome": "CutePDF",
+    "aliases": [
+      "cutepdf",
+      "cutepdf writer",
+      "cutewriter"
+    ],
+    "categoria": "Infraestrutura / Utilitários",
+    "winget_id": "AcroSoftware.CutePDFWriter",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "CutePDF Writer para Windows.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*CuteWriter*.*",
+    "args_ps1": "/verysilent /no3d",
+    "ordem": 86
+  },
+  {
+    "id": "zoomit",
+    "nome": "ZoomIt",
+    "aliases": [
+      "zoomit"
+    ],
+    "categoria": "Infraestrutura / Utilitários",
+    "winget_id": "Microsoft.Sysinternals.ZoomIt",
+    "url_fallback": "",
+    "nome_preferido": "ZoomIt.zip",
+    "filtro": "",
+    "nota": "Utilitário oficial Microsoft Sysinternals (extraído em C:\\Tools\\ZoomIt).",
+    "fase_ps1": "portatil",
+    "padrao_arquivo": "*ZoomIt*.zip",
+    "args_ps1": "",
+    "portable": {
+      "tipo": "zip",
+      "destino": "C:\\Tools\\ZoomIt",
+      "add_path": "C:\\Tools\\ZoomIt"
+    },
+    "ordem": 87
+  },
+  {
+    "id": "7zip",
+    "nome": "7-Zip",
+    "aliases": [
+      "7-zip",
+      "7zip",
+      "7 zip"
+    ],
+    "categoria": "Básico / Ninite",
+    "winget_id": "7zip.7zip",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Compactador de arquivos 7-Zip x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*7z*-x64.exe",
+    "args_ps1": "/S",
+    "ordem": 90
+  },
+  {
+    "id": "chrome",
+    "nome": "Google Chrome",
+    "aliases": [
+      "chrome",
+      "google chrome"
+    ],
+    "categoria": "Básico / Ninite",
+    "winget_id": "Google.Chrome",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Google Chrome Enterprise x64 MSI.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*googlechromestandaloneenterprise64.msi",
+    "args_ps1": "/qn /norestart",
+    "ordem": 91
+  },
+  {
+    "id": "firefox",
+    "nome": "Mozilla Firefox",
+    "aliases": [
+      "firefox",
+      "mozilla firefox"
+    ],
+    "categoria": "Básico / Ninite",
+    "winget_id": "Mozilla.Firefox",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Mozilla Firefox Windows x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*Firefox*Setup*.exe",
+    "args_ps1": "-ms",
+    "ordem": 92
+  },
+  {
+    "id": "foxit_reader",
+    "nome": "Foxit PDF Reader",
+    "aliases": [
+      "foxit reader",
+      "foxit pdf reader"
+    ],
+    "categoria": "Básico / Ninite",
+    "winget_id": "Foxit.FoxitReader",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Leitor de PDF Foxit Reader.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*FoxitPDFReader*.exe",
+    "args_ps1": "/VERYSILENT /NORESTART",
+    "ordem": 93
+  },
+  {
+    "id": "sumatrapdf",
+    "nome": "SumatraPDF",
+    "aliases": [
+      "sumatrapdf",
+      "sumatra pdf"
+    ],
+    "categoria": "Básico / Ninite",
+    "winget_id": "SumatraPDF.SumatraPDF",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Leitor de PDF leve SumatraPDF x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*SumatraPDF-*-64-install.exe",
+    "args_ps1": "-s -all-users",
+    "ordem": 94
+  },
+  {
+    "id": "libreoffice",
+    "nome": "LibreOffice",
+    "aliases": [
+      "libreoffice",
+      "libre office"
+    ],
+    "categoria": "Básico / Ninite",
+    "winget_id": "TheDocumentFoundation.LibreOffice",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Suíte LibreOffice x64 MSI.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*LibreOffice_*_Win_x86-64.msi",
+    "args_ps1": "/qn /norestart",
+    "ordem": 95
+  },
+  {
+    "id": "gimp",
+    "nome": "GIMP",
+    "aliases": [
+      "gimp"
+    ],
+    "categoria": "Básico / Ninite",
+    "winget_id": "GIMP.GIMP",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Editor de imagens GIMP.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*gimp-*-setup.exe",
+    "args_ps1": "/VERYSILENT /NORESTART /ALLUSERS",
+    "ordem": 96
+  },
+  {
+    "id": "inkscape",
+    "nome": "Inkscape",
+    "aliases": [
+      "inkscape"
+    ],
+    "categoria": "Básico / Ninite",
+    "winget_id": "Inkscape.Inkscape",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Editor vetorial Inkscape.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*inkscape-*.msi",
+    "args_ps1": "/qn /norestart",
+    "ordem": 97
+  },
+  {
+    "id": "vlc",
+    "nome": "VLC",
+    "aliases": [
+      "vlc",
+      "vlc media player"
+    ],
+    "categoria": "Básico / Ninite",
+    "winget_id": "VideoLAN.VLC",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "VLC Media Player Win64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*vlc-*-win64.exe",
+    "args_ps1": "/S",
+    "ordem": 98
+  },
+  {
+    "id": "packet_tracer",
+    "nome": "Cisco Packet Tracer",
+    "aliases": [
+      "cisco packet tracer",
+      "packet tracer"
+    ],
+    "categoria": "Manuais / Licença",
+    "winget_id": "",
+    "url_fallback": "https://www.netacad.com/pt-br",
+    "nome_preferido": "CiscoPacketTracer_901_win_64bit.exe",
+    "filtro": "",
+    "nota": "Exige login Cisco Networking Academy; preserva 9.0.1 se existir.",
+    "fase_ps1": "manual",
+    "padrao_arquivo": "*PacketTracer*.exe",
+    "args_ps1": "",
+    "ordem": 110
+  },
+  {
+    "id": "autocad",
+    "nome": "AutoCAD",
+    "aliases": [
+      "autocad",
+      "auto cad"
+    ],
+    "categoria": "Manuais / Licença",
+    "winget_id": "",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Requer conta/licença educacional Autodesk.",
+    "fase_ps1": "manual",
+    "padrao_arquivo": "*AutoCAD*.exe",
+    "args_ps1": "",
+    "ordem": 111
+  },
+  {
+    "id": "logo_soft",
+    "nome": "LOGO! Soft Comfort",
+    "aliases": [
+      "logo! soft comfort",
+      "logo soft comfort"
+    ],
+    "categoria": "Manuais / Licença",
+    "winget_id": "",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Exige conta Siemens e mídia/licença específica.",
+    "fase_ps1": "manual",
+    "padrao_arquivo": "*LOGO*Soft*.exe",
+    "args_ps1": "",
+    "ordem": 112
+  },
+  {
+    "id": "zelio_soft",
+    "nome": "Zelio Soft 2",
+    "aliases": [
+      "zelio soft",
+      "zelio soft 2",
+      "zelio soft v5.4.3"
+    ],
+    "categoria": "Manuais / Licença",
+    "winget_id": "",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Site Schneider bloqueia automação; confirmar versão 5.4.3 manualmente.",
+    "fase_ps1": "manual",
+    "padrao_arquivo": "*Zelio*.exe",
+    "args_ps1": "",
+    "ordem": 113
+  },
+  {
+    "id": "mastertool",
+    "nome": "Master Tool IEC",
+    "aliases": [
+      "master tool iec",
+      "mastertool"
+    ],
+    "categoria": "Manuais / Licença",
+    "winget_id": "",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Link anterior da Altus retornou 404; baixar manualmente do portal Altus.",
+    "fase_ps1": "manual",
+    "padrao_arquivo": "*MasterTool*.exe",
+    "args_ps1": "",
+    "ordem": 114
+  },
+  {
+    "id": "quartus",
+    "nome": "Quartus II Web Edition 13.0sp1",
+    "aliases": [
+      "quartus ii web edition 13.0sp1",
+      "quartus",
+      "quartus ii"
+    ],
+    "categoria": "Manuais / Licença",
+    "winget_id": "",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Versão legada Intel; exige login Intel e componentes adicionais.",
+    "fase_ps1": "manual",
+    "padrao_arquivo": "*Quartus*.exe",
+    "args_ps1": "",
+    "ordem": 115
+  },
+  {
+    "id": "dialux",
+    "nome": "DIALux evo",
+    "aliases": [
+      "dialux",
+      "dialux evo"
+    ],
+    "categoria": "Manuais / Licença",
+    "winget_id": "",
+    "url_fallback": "https://www.dialux.com/en-GB/download/dialux-evo",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Instalador oficial Windows.",
+    "fase_ps1": "manual",
+    "padrao_arquivo": "*DIALux*.exe",
+    "args_ps1": "",
+    "ordem": 116
+  },
+  {
+    "id": "aistarter",
+    "nome": "AiStarter",
+    "aliases": [
+      "aistarter",
+      "ai starter"
+    ],
+    "categoria": "Manuais / Licença",
+    "winget_id": "",
+    "url_fallback": "",
+    "nome_preferido": "AI2 Starter 4.6.exe",
+    "filtro": "",
+    "nota": "Sem link oficial direto; preserva instalador MIT App Inventor se já estiver na pasta.",
+    "fase_ps1": "manual",
+    "padrao_arquivo": "*AI*Starter*.exe",
+    "args_ps1": "",
+    "ordem": 117
+  },
+  {
+    "id": "softlux",
+    "nome": "SoftLux",
+    "aliases": [
+      "softlux"
+    ],
+    "categoria": "Manuais / Licença",
+    "winget_id": "",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Software proprietário/legado; validar procedência antes de instalar.",
+    "fase_ps1": "manual",
+    "padrao_arquivo": "*SoftLux*.exe",
+    "args_ps1": "",
+    "ordem": 118
+  }
+]
