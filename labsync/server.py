@@ -64,17 +64,26 @@ class RequestHandler(BaseHTTPRequestHandler):
         raw = self._read_body()
         return json.loads(raw.decode("utf-8")) if raw else {}
 
+    STATIC_ROUTES: dict[str, tuple[str, str]] = {
+        "/": ("index.html", "text/html; charset=utf-8"),
+        "/index.html": ("index.html", "text/html; charset=utf-8"),
+        "/styles.css": ("styles.css", "text/css; charset=utf-8"),
+        "/app.js": ("app.js", "application/javascript; charset=utf-8"),
+    }
+
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
-        if parsed.path == "/":
-            index_file = STATIC_DIR / "index.html"
-            if not index_file.exists():
-                self.send_error(HTTPStatus.NOT_FOUND, "index.html não encontrado")
+        if parsed.path in self.STATIC_ROUTES:
+            filename, content_type = self.STATIC_ROUTES[parsed.path]
+            static_file = (STATIC_DIR / filename).resolve()
+            if static_file.parent != STATIC_DIR.resolve() or not static_file.exists():
+                self.send_error(HTTPStatus.NOT_FOUND, f"{filename} não encontrado")
                 return
-            body = index_file.read_bytes()
+            body = static_file.read_bytes()
             self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-cache")
             self.end_headers()
             self.wfile.write(body)
             return

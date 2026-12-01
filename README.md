@@ -93,7 +93,9 @@ python3 app.py --host 0.0.0.0 --port 8765   # permite receber relatórios das es
 │   ├── test_script_generator.py        # Testes do gerador .ps1/.bat e detecção de engine
 │   └── test_winget_discovery.py        # Testes do parser YAML Winget e inferência de flags
 └── web/
-    └── index.html                      # Interface web minimalista (Flaticon UIcons Solid)
+    ├── index.html                      # Estrutura HTML da interface web
+    ├── styles.css                      # Estilos minimalistas (fundo branco, texto preto)
+    └── app.js                          # Lógica do frontend (SSE, filtros, modais, drag-and-drop)
 ```
 
 ## Testes
