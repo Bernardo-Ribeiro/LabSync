@@ -576,7 +576,7 @@ REGISTRO_DETECCAO = {
     "mastertool": r"MasterTool",
     "quartus": r"Quartus",
     "dialux": r"DIALux",
-    "aistarter": r"aiStarter|App\s+Inventor",
+    "aistarter": r"aiStarter|App\s*Inventor|AI2\s*Starter",
     "softlux": r"SoftLux",
 }
 
@@ -647,7 +647,7 @@ CAMINHO_DETECCAO = {
     "packet_tracer": r"C:\Program Files\Cisco Packet Tracer*\bin\PacketTracer.exe",
     "autocad": r"C:\Program Files\Autodesk\AutoCAD*\acad.exe",
     "dialux": r"C:\Program Files\DIAL GmbH\DIALux\DIALux.exe",
-    "aistarter": r"C:\Program Files (x86)\AppInventor\aiStarter.exe",
+    "aistarter": r"C:\Program Files (x86)\AppInventor\aiStarter.exe;C:\Program Files\AppInventor\aiStarter.exe;C:\Program Files (x86)\MIT App Inventor*\*.exe;C:\Program Files\MIT App Inventor*\*.exe;C:\Users\*\AppData\Local\Programs\*AI2*Starter*\*.exe;C:\Users\*\AppData\Local\*AI2*Starter*\*.exe",
 }
 
 SEM_ATALHO_DESKTOP = {
@@ -796,19 +796,33 @@ def gerar_script_ps1(
         "",
         "function Get-ProgramasInstalados {",
         "    $chaves = @(",
-        '        "HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*",',
-        '        "HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*",',
-        '        "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*",',
-        '        "HKCU:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*",',
-        '        "Registry::HKEY_USERS\\*\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*"',
+        '        "HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",',
+        '        "HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",',
+        '        "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",',
+        '        "HKCU:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",',
+        '        "Registry::HKEY_USERS\\*\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall"',
         "    )",
         "    $nomes = @()",
         "    foreach ($c in $chaves) {",
-        "        $itens = Get-ItemProperty -Path $c -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName }",
-        "        if ($itens) { $nomes += ($itens | ForEach-Object { $_.DisplayName.ToString() }) }",
+        "        try {",
+        "            $subchaves = Get-ChildItem -Path $c -ErrorAction SilentlyContinue",
+        "            foreach ($sk in $subchaves) {",
+        "                try {",
+        '                    $dn = $sk.GetValue("DisplayName")',
+        '                    if ($dn) { $nomes += $dn.ToString() }',
+        "                } catch {}",
+        "            }",
+        "        } catch {}",
         "    }",
-        '    $msi = Get-ItemProperty -Path "HKLM:\\Software\\Classes\\Installer\\Products\\*" -ErrorAction SilentlyContinue | Where-Object { $_.ProductName }',
-        "    if ($msi) { $nomes += ($msi | ForEach-Object { $_.ProductName.ToString() }) }",
+        "    try {",
+        '        $msiKeys = Get-ChildItem -Path "HKLM:\\Software\\Classes\\Installer\\Products" -ErrorAction SilentlyContinue',
+        "        foreach ($mk in $msiKeys) {",
+        "            try {",
+        '                $pn = $mk.GetValue("ProductName")',
+        '                if ($pn) { $nomes += $pn.ToString() }',
+        "            } catch {}",
+        "        }",
+        "    } catch {}",
         "    try {",
         "        $appx = Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue",
         "        if (-not $appx) { $appx = Get-AppxPackage -ErrorAction SilentlyContinue }",
@@ -1209,7 +1223,7 @@ def gerar_script_ps1(
                 linhas.append(f'            Write-Log "[{nome_ps}] Extraindo $({var}.Name) em {dest} (compatível com Java 64-bit)..." "Green"')
                 linhas.append(f'            Expand-Compactado -Arquivo $argoLocal{idx} -Destino "{dest}"')
                 linhas.append(f'            Remove-TempLocal -CaminhoLocal $argoLocal{idx} -CaminhoOrigem {var}.FullName')
-                linhas.append(f'            Remove-Item -LiteralPath "{dest}\\$PLUGINSDIR" -Recurse -Force -ErrorAction SilentlyContinue')
+                linhas.append(f'            Remove-Item -LiteralPath \'{dest}\\$PLUGINSDIR\' -Recurse -Force -ErrorAction SilentlyContinue')
                 linhas.append(f'            $argoJar{idx} = Get-ChildItem -Path "{dest}" -Recurse -Filter "argouml.jar" -File -ErrorAction SilentlyContinue | Select-Object -First 1')
                 linhas.append(f'            $argoJarPath{idx} = if ($argoJar{idx}) {{ $argoJar{idx}.FullName }} else {{ "{dest}\\argouml.jar" }}')
                 linhas.append(f'            $batArgo = "@echo off`r`nsetlocal`r`nset `"JAVA_BIN=javaw`"`r`nfor /d %%D in (`"C:\\Program Files\\Java\\jre*`") do if exist `"%%~D\\bin\\javaw.exe`" set `"JAVA_BIN=%%~D\\bin\\javaw.exe`"`r`nstart `"`" `"%JAVA_BIN%`" -Xmx512m -jar `"$argoJarPath{idx}`""')
