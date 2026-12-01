@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 120" fill="none" role="img" aria-labelledby="labsync-logo-v-title labsync-logo-v-desc">
+  <title id="labsync-logo-v-title">LabSync</title>
+  <desc id="labsync-logo-v-desc">Logo vertical monocromática do LabSync com símbolo Ciclo Duplo-L acima da tipografia LabSync.</desc>
+  <defs>
+    <style>
+      .brand-fill { fill: #09090b; }
+      .wordmark {
+        font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        font-size: 30px;
+        font-weight: 700;
+        letter-spacing: -0.03em;
+        fill: #09090b;
+      }
+    </style>
+  </defs>
+  <g id="logo-symbol" class="brand-fill" transform="translate(58, 8)">
+    <path d="M18 10 H46 C50.418 10 54 13.582 54 18 V33.5 H57.4 C58.3 33.5 58.75 34.58 58.12 35.22 L50.72 42.8 C50.32 43.2 49.68 43.2 49.28 42.8 L41.88 35.22 C41.25 34.58 41.7 33.5 42.6 33.5 H46 V20 C46 18.895 45.105 18 44 18 H18 C15.79 18 14 16.21 14 14 C14 11.79 15.79 10 18 10 Z"/>
+    <path d="M46 54 H18 C13.582 54 10 50.418 10 46 V30.5 H6.6 C5.7 30.5 5.25 29.42 5.88 28.78 L13.28 21.2 C13.68 20.8 14.32 20.8 14.72 21.2 L22.12 28.78 C22.75 29.42 22.3 30.5 21.4 30.5 H18 V44 C18 45.105 18.895 46 20 46 H46 C48.21 46 50 47.79 50 50 C50 52.21 48.21 54 46 54 Z"/>
+    <rect x="26" y="26" width="12" height="12" rx="3"/>
+  </g>
+  <g id="logo-wordmark">
+    <text x="90" y="102" text-anchor="middle" class="wordmark">LabSync</text>
+  </g>
+</svg>

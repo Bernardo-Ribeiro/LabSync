@@ -72,6 +72,13 @@ h1 {
   gap: 10px;
 }
 
+.brand-logo {
+  display: block;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+}
+
 .subtitle {
   color: var(--text-muted);
   font-size: 0.875rem;

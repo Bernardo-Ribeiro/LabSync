@@ -1,3 +1,11 @@
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="web/assets/labsync-logo-horizontal-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="web/assets/labsync-logo-horizontal.svg" />
+    <img alt="LabSync" src="web/assets/labsync-logo-horizontal.svg" height="48" />
+  </picture>
+</p>
+
 # LabSync — Gerenciador de Softwares para Laboratórios
 
 Interface web local (sem dependências Python externas) para baixar instaladores Windows x64 diretamente para um compartilhamento Samba (SMB) ou pasta local, gerar scripts de instalação automatizada de 1 clique (`.bat` + `.ps1`) com detecção automática de engine e acompanhar quais softwares estão instalados por modelo de computador.
@@ -93,9 +101,11 @@ python3 app.py --host 0.0.0.0 --port 8765   # permite receber relatórios das es
 │   ├── test_script_generator.py        # Testes do gerador .ps1/.bat e detecção de engine
 │   └── test_winget_discovery.py        # Testes do parser YAML Winget e inferência de flags
 └── web/
+    ├── favicon.svg                     # Favicon SVG adaptativo (claro/escuro)
     ├── index.html                      # Estrutura HTML da interface web
     ├── styles.css                      # Estilos minimalistas (fundo branco, texto preto)
-    └── app.js                          # Lógica do frontend (SSE, filtros, modais, drag-and-drop)
+    ├── app.js                          # Lógica do frontend (SSE, filtros, modais, drag-and-drop)
+    └── assets/                         # Variações SVG da marca (ícone, horizontal e vertical)
 ```
 
 ## Testes

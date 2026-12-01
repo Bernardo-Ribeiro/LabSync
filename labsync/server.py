@@ -69,14 +69,22 @@ class RequestHandler(BaseHTTPRequestHandler):
         "/index.html": ("index.html", "text/html; charset=utf-8"),
         "/styles.css": ("styles.css", "text/css; charset=utf-8"),
         "/app.js": ("app.js", "application/javascript; charset=utf-8"),
+        "/favicon.svg": ("favicon.svg", "image/svg+xml"),
+        "/assets/labsync-icon.svg": ("assets/labsync-icon.svg", "image/svg+xml"),
+        "/assets/labsync-icon-dark.svg": ("assets/labsync-icon-dark.svg", "image/svg+xml"),
+        "/assets/labsync-logo-horizontal.svg": ("assets/labsync-logo-horizontal.svg", "image/svg+xml"),
+        "/assets/labsync-logo-horizontal-dark.svg": ("assets/labsync-logo-horizontal-dark.svg", "image/svg+xml"),
+        "/assets/labsync-logo-vertical.svg": ("assets/labsync-logo-vertical.svg", "image/svg+xml"),
+        "/assets/labsync-logo-vertical-dark.svg": ("assets/labsync-logo-vertical-dark.svg", "image/svg+xml"),
     }
 
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         if parsed.path in self.STATIC_ROUTES:
             filename, content_type = self.STATIC_ROUTES[parsed.path]
-            static_file = (STATIC_DIR / filename).resolve()
-            if static_file.parent != STATIC_DIR.resolve() or not static_file.exists():
+            static_root = STATIC_DIR.resolve()
+            static_file = (static_root / filename).resolve()
+            if not static_file.is_relative_to(static_root) or not static_file.exists():
                 self.send_error(HTTPStatus.NOT_FOUND, f"{filename} não encontrado")
                 return
             body = static_file.read_bytes()
