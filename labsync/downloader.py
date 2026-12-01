@@ -13,8 +13,8 @@ Melhorias desta versão:
   - Valida SHA256 quando disponível e grava em .part antes de finalizar.
 
 Uso:
-  python3 baixar_softwares_2027_v2.py
-  python3 baixar_softwares_2027_v2.py --destino "smb://SERVIDOR/Softwares/Instaladores" --somente-diretos
+  python3 -m labsync.downloader
+  python3 -m labsync.downloader --destino "smb://SERVIDOR/Softwares/Instaladores" --somente-diretos
 """
 
 from __future__ import annotations
@@ -38,9 +38,9 @@ def _carregar_destino_padrao() -> str:
     env_dest = os.environ.get("SMB_DESTINO_PADRAO", "").strip()
     if env_dest:
         return env_dest
-    base = Path(__file__).resolve().parent
+    root_dir = Path(__file__).resolve().parent.parent
     for nome in ("config.local.json", "config.example.json"):
-        cfg_path = base / nome
+        cfg_path = root_dir / nome
         if cfg_path.exists():
             try:
                 data = json.loads(cfg_path.read_text(encoding="utf-8"))

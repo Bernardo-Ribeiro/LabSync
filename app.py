@@ -29,17 +29,17 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import unquote, urlparse
 
-import baixar_softwares_2027_v2 as engine
-import smb_client
-import software_discovery
-from spreadsheet_parser import analisar_planilha
+from labsync import downloader as engine
+from labsync import smb_client, software_discovery
+from labsync.spreadsheet_parser import analisar_planilha
 
 BASE_DIR = Path(__file__).resolve().parent
-CATALOGO_PATH = BASE_DIR / "catalogo_softwares.json"
+CATALOGO_PATH = BASE_DIR / "data" / "catalogo_softwares.json"
 MAQUINAS_PATH = BASE_DIR / "maquinas_status.json"
 CONFIG_LOCAL_PATH = BASE_DIR / "config.local.json"
 CONFIG_EXAMPLE_PATH = BASE_DIR / "config.example.json"
-STATIC_DIR = BASE_DIR / "static"
+STATIC_DIR = BASE_DIR / "web"
+OUTPUT_DIR = BASE_DIR / "output"
 
 CONFIG_PADRAO = {
     "app_title": "Gerenciador de Softwares para Laboratórios",
@@ -513,169 +513,6 @@ def mesclar_planilha_maquinas(dados: dict, analise: dict) -> dict:
     return {"novas_maquinas": novas_maquinas, "novas_marcacoes": novas_marcacoes}
 
 
-REGISTRO_DETECCAO = {
-    "java_jre_8": r"Java(\(TM\))?\s+8\s+Update|Java\s+Runtime",
-    "java_jdk_23": r"Java\(TM\)\s+SE\s+Development\s+Kit\s+23|JDK\s+23",
-    "java_jdk_21": r"Java\(TM\)\s+SE\s+Development\s+Kit\s+21|JDK\s+21",
-    "dotnet_8": r"Microsoft\s+Windows\s+Desktop\s+Runtime\s*-\s*8\.",
-    "python_3": r"Python\s+3\.\d+",
-    "nodejs_lts": r"^Node\.js",
-    "xampp": r"^XAMPP",
-    "composer": r"Composer\s+-\s+PHP\s+Dependency\s+Manager|^Composer\b",
-    "git": r"^Git(\s|$)",
-    "vscode": r"Microsoft\s+Visual\s+Studio\s+Code",
-    "cursor": r"^Cursor(\s|$)",
-    "notepadpp": r"Notepad\+\+",
-    "arduino_ide": r"Arduino\s+IDE",
-    "android_studio": r"Android\s+Studio",
-    "netbeans": r"Apache\s+NetBeans",
-    "intellij": r"IntelliJ\s+IDEA",
-    "pycharm": r"PyCharm",
-    "codeblocks": r"Code::Blocks|CodeBlocks",
-    "devcpp": r"Dev-C\+\+",
-    "r_lang": r"^R\s+for\s+Windows\b|^R\s+\d+\.\d+",
-    "rstudio": r"RStudio",
-    "mongodb": r"MongoDB\s+\d.*Server",
-    "mongodb_compass": r"MongoDB\s+Compass",
-    "mysql_workbench": r"MySQL\s*Workbench",
-    "postman": r"^Postman",
-    "drawio": r"draw\.io",
-    "argouml": r"ArgoUML",
-    "pencil": r"^Pencil(\s|$)|Evolus\s+Pencil",
-    "visual_paradigm": r"Visual\s+Paradigm",
-    "ganttproject": r"GanttProject",
-    "portugol": r"Portugol\s+Studio",
-    "pseint": r"PSeInt",
-    "visualg": r"VisuAlg",
-    "geogebra": r"GeoGebra",
-    "scilab": r"Scilab\s+202\d",
-    "qgis": r"QGIS",
-    "kicad": r"KiCad",
-    "blender": r"^Blender(\s|$)",
-    "stellarium": r"Stellarium",
-    "docker_desktop": r"Docker\s+Desktop",
-    "virtualbox": r"Oracle.*VirtualBox",
-    "github_desktop": r"GitHub\s+Desktop",
-    "unity_hub": r"Unity\s*Hub",
-    "seb": r"Safe\s+Exam\s+Browser",
-    "filezilla": r"FileZilla",
-    "cutepdf": r"CutePDF\s*Writer",
-    "7zip": r"7-Zip",
-    "chrome": r"Google\s+Chrome",
-    "firefox": r"Mozilla\s+Firefox",
-    "foxit_reader": r"Foxit\s+PDF\s+Reader|Foxit\s+Reader",
-    "sumatrapdf": r"SumatraPDF",
-    "libreoffice": r"LibreOffice",
-    "gimp": r"GIMP",
-    "inkscape": r"Inkscape",
-    "vlc": r"VLC\s+media\s+player",
-    "packet_tracer": r"Cisco\s+Packet\s+Tracer",
-    "autocad": r"AutoCAD",
-    "logo_soft": r"LOGO!\s*Soft\s*Comfort",
-    "zelio_soft": r"Zelio\s+Soft",
-    "mastertool": r"MasterTool",
-    "quartus": r"Quartus",
-    "dialux": r"DIALux",
-    "aistarter": r"aiStarter|App\s*Inventor|AI2\s*Starter",
-    "softlux": r"SoftLux",
-}
-
-PORTATIL_CHECK = {
-    "php_83": r"C:\php\php.exe",
-    "flutter": r"C:\src\flutter\bin\flutter.bat",
-    "zoomit": r"C:\Tools\ZoomIt\ZoomIt*.exe",
-    "brmodelo": r"C:\Tools\BrModelo\brModelo.jar",
-    "eclipse_java": r"C:\Tools\Eclipse\*\eclipse.exe",
-    "visualg": r"C:\Tools\Visualg\*\visualg*.exe;C:\Tools\Visualg\visualg*.exe",
-    "argouml": r"C:\Tools\ArgoUML\argouml.jar;C:\Tools\ArgoUML\*\argouml.jar;C:\Program Files (x86)\ArgoUML\argouml.jar;C:\Program Files\ArgoUML\argouml.jar",
-}
-
-CAMINHO_DETECCAO = {
-    "java_jre_8": r"C:\Program Files\Java\jre*\bin\java.exe",
-    "java_jdk_23": r"C:\Program Files\Java\jdk-23*\bin\javac.exe",
-    "java_jdk_21": r"C:\Program Files\Java\jdk-21*\bin\javac.exe",
-    "python_3": r"C:\Program Files\Python3*\python.exe",
-    "nodejs_lts": r"C:\Program Files\nodejs\node.exe",
-    "git": r"C:\Program Files\Git\cmd\git.exe",
-    "xampp": r"C:\xampp\xampp-control.exe",
-    "composer": r"C:\ProgramData\ComposerSetup\bin\composer.bat",
-    "vscode": r"C:\Program Files\Microsoft VS Code\Code.exe;C:\Users\*\AppData\Local\Programs\Microsoft VS Code\Code.exe",
-    "cursor": r"C:\Program Files\cursor\Cursor.exe;C:\Users\*\AppData\Local\Programs\cursor\Cursor.exe",
-    "notepadpp": r"C:\Program Files\Notepad++\notepad++.exe",
-    "arduino_ide": r"C:\Program Files\Arduino IDE\Arduino IDE.exe;C:\Users\*\AppData\Local\Programs\Arduino IDE\Arduino IDE.exe",
-    "android_studio": r"C:\Program Files\Android\Android Studio\bin\studio64.exe",
-    "netbeans": r"C:\Program Files\NetBeans-*\netbeans\bin\netbeans64.exe",
-    "intellij": r"C:\Program Files\JetBrains\IntelliJ IDEA*\bin\idea64.exe",
-    "pycharm": r"C:\Program Files\JetBrains\PyCharm*\bin\pycharm64.exe",
-    "codeblocks": r"C:\Program Files\CodeBlocks\codeblocks.exe",
-    "devcpp": r"C:\Program Files (x86)\Embarcadero\Dev-Cpp\devcpp.exe;C:\Program Files (x86)\Dev-Cpp\devcpp.exe",
-    "r_lang": r"C:\Program Files\R\R-*\bin\R.exe;C:\Program Files\R\R-*\bin\x64\R.exe;C:\Users\*\AppData\Local\Programs\R\R-*\bin\R.exe",
-    "rstudio": r"C:\Program Files\RStudio\rstudio.exe;C:\Program Files\RStudio\bin\rstudio.exe;C:\Users\*\AppData\Local\Programs\RStudio\rstudio.exe",
-    "mongodb": r"C:\Program Files\MongoDB\Server\*\bin\mongod.exe",
-    "mongodb_compass": r"C:\Program Files\MongoDB Compass\MongoDBCompass.exe;C:\Users\*\AppData\Local\MongoDBCompass\MongoDBCompass.exe",
-    "mysql_workbench": r"C:\Program Files\MySQL\MySQL Workbench*\MySQLWorkbench.exe;C:\Program Files (x86)\MySQL\MySQL Workbench*\MySQLWorkbench.exe;C:\Program Files\MySQL\*\MySQLWorkbench.exe;C:\Program Files\Oracle\MySQL Workbench*\MySQLWorkbench.exe",
-    "postman": r"C:\Program Files\Postman\Postman.exe;C:\Users\*\AppData\Local\Postman\Postman.exe",
-    "drawio": r"C:\Program Files\draw.io\draw.io.exe",
-    "argouml": r"C:\Program Files (x86)\ArgoUML\argouml.jar;C:\Program Files\ArgoUML\argouml.jar",
-    "pencil": r"C:\Program Files\Pencil\Pencil.exe;C:\Program Files (x86)\Evolus\Pencil\pencil.exe",
-    "visual_paradigm": r"C:\Program Files\Visual Paradigm*\bin\Visual Paradigm.exe",
-    "ganttproject": r"C:\Program Files (x86)\GanttProject*\ganttproject.exe",
-    "portugol": r"C:\Program Files (x86)\Portugol Studio\*.exe;C:\Program Files\Portugol Studio\*.exe;C:\Users\*\AppData\Local\Programs\Portugol Studio\*.exe",
-    "pseint": r"C:\Program Files (x86)\PSeInt\wxPSeInt.exe;C:\Program Files\PSeInt\wxPSeInt.exe",
-    "geogebra": r"C:\Users\*\AppData\Local\GeoGebra_6\GeoGebra.exe;C:\Program Files\GeoGebra*\GeoGebra.exe",
-    "scilab": r"C:\Program Files\scilab-202*\bin\WScilex.exe",
-    "qgis": r"C:\Program Files\QGIS*\bin\qgis*.exe",
-    "kicad": r"C:\Program Files\KiCad\*\bin\kicad.exe;C:\Program Files\KiCad\bin\kicad.exe;C:\Users\*\AppData\Local\Programs\KiCad\*\bin\kicad.exe",
-    "blender": r"C:\Program Files\Blender Foundation\Blender*\blender.exe",
-    "stellarium": r"C:\Program Files\Stellarium\stellarium.exe",
-    "docker_desktop": r"C:\Program Files\Docker\Docker\Docker Desktop.exe",
-    "virtualbox": r"C:\Program Files\Oracle\VirtualBox\VirtualBox.exe",
-    "github_desktop": r"C:\Users\*\AppData\Local\GitHubDesktop\GitHubDesktop.exe;C:\Program Files\GitHub Desktop\GitHubDesktop.exe",
-    "unity_hub": r"C:\Program Files\Unity Hub\Unity Hub.exe;C:\Users\*\AppData\Local\Programs\Unity Hub\Unity Hub.exe",
-    "seb": r"C:\Program Files\SafeExamBrowser\Application\SafeExamBrowser.exe",
-    "filezilla": r"C:\Program Files\FileZilla FTP Client\filezilla.exe",
-    "cutepdf": r"C:\Program Files (x86)\Acro Software\CutePDF Writer\*.exe;C:\Program Files\Acro Software\CutePDF Writer\*.exe",
-    "7zip": r"C:\Program Files\7-Zip\7z.exe",
-    "chrome": r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-    "firefox": r"C:\Program Files\Mozilla Firefox\firefox.exe",
-    "foxit_reader": r"C:\Program Files (x86)\Foxit Software\Foxit PDF Reader\FoxitPDFReader.exe",
-    "sumatrapdf": r"C:\Program Files\SumatraPDF\SumatraPDF.exe",
-    "libreoffice": r"C:\Program Files\LibreOffice\program\soffice.exe",
-    "gimp": r"C:\Program Files\GIMP*\bin\gimp*.exe",
-    "inkscape": r"C:\Program Files\Inkscape\bin\inkscape.exe",
-    "vlc": r"C:\Program Files\VideoLAN\VLC\vlc.exe",
-    "packet_tracer": r"C:\Program Files\Cisco Packet Tracer*\bin\PacketTracer.exe",
-    "autocad": r"C:\Program Files\Autodesk\AutoCAD*\acad.exe",
-    "dialux": r"C:\Program Files\DIAL GmbH\DIALux\DIALux.exe",
-    "aistarter": r"C:\Program Files (x86)\AppInventor\aiStarter.exe;C:\Program Files\AppInventor\aiStarter.exe;C:\Program Files (x86)\MIT App Inventor*\*.exe;C:\Program Files\MIT App Inventor*\*.exe;C:\Users\*\AppData\Local\Programs\*AI2*Starter*\*.exe;C:\Users\*\AppData\Local\*AI2*Starter*\*.exe",
-}
-
-SEM_ATALHO_DESKTOP = {
-    "java_jre_8",
-    "java_jdk_23",
-    "java_jdk_21",
-    "dotnet_8",
-    "python_3",
-    "nodejs_lts",
-    "php_83",
-    "git",
-    "composer",
-    "flutter",
-    "r_lang",
-    "mongodb",
-    "7zip",
-    "cutepdf",
-    "seb",
-}
-
-ATALHO_EXECUTAVEL_EXTRA = {
-    "brmodelo": r"C:\Tools\BrModelo\BrModelo.bat",
-    "eclipse_java": r"C:\Tools\Eclipse\*\eclipse.exe",
-    "zoomit": r"C:\Tools\ZoomIt\ZoomIt*.exe",
-    "visualg": r"C:\Tools\Visualg\*\visualg*.exe;C:\Tools\Visualg\visualg*.exe",
-    "argouml": r"C:\Tools\ArgoUML\ArgoUML.bat",
-}
-
 EXTENSOES_ARQUIVO = engine.EXTENSOES + (".rar", ".msix", ".appx", ".msixbundle")
 
 
@@ -687,8 +524,6 @@ def _padrao_registro_software(item: dict) -> str:
     custom = (item.get("check_registry") or "").strip()
     if custom:
         return custom
-    if item["id"] in REGISTRO_DETECCAO:
-        return REGISTRO_DETECCAO[item["id"]]
     nome = (item.get("nome") or "").strip()
     if len(nome) >= 4:
         return re.escape(nome)
@@ -696,12 +531,7 @@ def _padrao_registro_software(item: dict) -> str:
 
 
 def _caminho_deteccao_software(item: dict, portatil: bool = False) -> str:
-    custom = (item.get("check_path") or "").strip()
-    if custom:
-        return custom
-    if portatil:
-        return PORTATIL_CHECK.get(item["id"], "")
-    return CAMINHO_DETECCAO.get(item["id"], "")
+    return (item.get("check_path") or "").strip()
 
 
 def gerar_script_ps1(
@@ -1324,9 +1154,9 @@ def gerar_script_ps1(
 
     atalhos_gui = []
     for item in itens_ord:
-        if item["id"] in SEM_ATALHO_DESKTOP:
+        if item.get("create_shortcut") is False:
             continue
-        exe_chk = ATALHO_EXECUTAVEL_EXTRA.get(item["id"]) or _caminho_deteccao_software(item)
+        exe_chk = (item.get("shortcut_path") or "").strip() or _caminho_deteccao_software(item)
         if exe_chk:
             atalhos_gui.append((item["nome"], exe_chk))
 
@@ -2403,12 +2233,13 @@ class RequestHandler(BaseHTTPRequestHandler):
             saved_smb = ""
             if salvar_em_pasta:
                 try:
-                    alvo_ps1 = BASE_DIR / nome_arquivo
-                    alvo_bat = BASE_DIR / bat_filename
+                    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+                    alvo_ps1 = OUTPUT_DIR / nome_arquivo
+                    alvo_bat = OUTPUT_DIR / bat_filename
                     alvo_ps1.write_text(ps1_texto, encoding="utf-8-sig")
                     alvo_bat.write_text(bat_texto, encoding="ascii", errors="ignore")
                     saved_path = str(alvo_bat)
-                    STATE.log(f"Scripts salvos localmente: {alvo_ps1.name} e {alvo_bat.name}")
+                    STATE.log(f"Scripts salvos localmente em output/: {alvo_ps1.name} e {alvo_bat.name}")
 
                     smb_info = smb_client.parse_smb_url(destino)
                     creds = STATE.get_smb_auth() if smb_info else None
@@ -2521,12 +2352,16 @@ class RequestHandler(BaseHTTPRequestHandler):
                     "fase_ps1": fase_final,
                     "padrao_arquivo": padrao_arquivo or f"*{nome.split()[0]}*.exe",
                     "args_ps1": args_final,
+                    "create_shortcut": bool(data.get("create_shortcut", True)),
                     "ordem": 99,
                 }
                 if check_registry:
                     novo["check_registry"] = check_registry
                 if check_path:
                     novo["check_path"] = check_path
+                shortcut_path = (data.get("shortcut_path") or "").strip()
+                if shortcut_path:
+                    novo["shortcut_path"] = shortcut_path
                 STATE.catalogo.append(novo)
                 salvar_catalogo(STATE.catalogo)
                 STATE.items[slug] = STATE._default_item_state(novo)
@@ -2556,8 +2391,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                         args_in = (data.get("args_ps1") or "").strip()
                         sw["args_ps1"] = args_in if args_in else ("" if sw["fase_ps1"] in ("portatil", "manual") else "AUTO")
                         sw["nota"] = (data.get("nota") or "").strip()
+                        sw["create_shortcut"] = bool(data.get("create_shortcut", sw.get("create_shortcut", True)))
                         chk_reg = (data.get("check_registry") or "").strip()
                         chk_path = (data.get("check_path") or "").strip()
+                        sc_path = (data.get("shortcut_path") or "").strip()
                         if chk_reg:
                             sw["check_registry"] = chk_reg
                         else:
@@ -2566,6 +2403,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                             sw["check_path"] = chk_path
                         else:
                             sw.pop("check_path", None)
+                        if sc_path:
+                            sw["shortcut_path"] = sc_path
+                        else:
+                            sw.pop("shortcut_path", None)
                         alvo = sw
                         break
                 if not alvo:
@@ -2574,6 +2415,30 @@ class RequestHandler(BaseHTTPRequestHandler):
                 salvar_catalogo(STATE.catalogo)
             STATE.log(f"[{alvo['nome']}] Configurações atualizadas no catálogo (fase: {alvo['fase_ps1']}, args: {alvo['args_ps1'] or 'nenhum'}).")
             self._send_json({"ok": True, "item": alvo, "catalogo": STATE.catalogo})
+            return
+
+        if parsed.path == "/api/catalog/delete":
+            data = self._read_json()
+            sw_id = (data.get("id") or "").strip()
+            if not sw_id:
+                self._send_json({"ok": False, "error": "ID do software não informado."}, HTTPStatus.BAD_REQUEST)
+                return
+            removido = None
+            with STATE.lock:
+                nova_lista = []
+                for sw in STATE.catalogo:
+                    if sw["id"] == sw_id:
+                        removido = sw
+                    else:
+                        nova_lista.append(sw)
+                if not removido:
+                    self._send_json({"ok": False, "error": "Software não encontrado no catálogo."}, HTTPStatus.NOT_FOUND)
+                    return
+                STATE.catalogo = nova_lista
+                STATE.items.pop(sw_id, None)
+                salvar_catalogo(STATE.catalogo)
+            STATE.log(f"Software '{removido['nome']}' removido do catálogo.")
+            self._send_json({"ok": True, "id": sw_id, "catalogo": STATE.catalogo})
             return
 
         if parsed.path == "/api/catalog/set-url":

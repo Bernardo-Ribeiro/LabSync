@@ -1,23 +1,23 @@
-# Gerenciador de Softwares para Laboratórios
+# LabSync — Gerenciador de Softwares para Laboratórios
 
-Interface web local (sem dependências Python externas) para baixar instaladores Windows x64 diretamente para um compartilhamento Samba (SMB) ou pasta local, gerar scripts de instalação automatizada de 1 clique (`.bat` + `.ps1`) e acompanhar quais softwares estão instalados por modelo de computador.
+Interface web local (sem dependências Python externas) para baixar instaladores Windows x64 diretamente para um compartilhamento Samba (SMB) ou pasta local, gerar scripts de instalação automatizada de 1 clique (`.bat` + `.ps1`) com detecção automática de engine e acompanhar quais softwares estão instalados por modelo de computador.
 
 ## Recursos
 
 * **Zero dependências Python:** roda apenas com a biblioteca padrão do Python 3 (`ThreadingHTTPServer`, `zipfile`, `xml.etree`, `urllib`, `hashlib`, `subprocess`).
-* **Totalmente customizável por ambiente:** basta criar um arquivo `config.local.json` (ignorado pelo Git) a partir de `config.example.json` para definir o endereço do seu servidor Samba, título, pasta de logs e lista inicial de modelos de computador.
+* **100% customizável e editável pela interface:** todas as regras de detecção (`check_registry`, `check_path`, atalhos e argumentos silenciosos) ficam em `data/catalogo_softwares.json` e podem ser adicionadas, editadas ou excluídas direto pelo navegador.
+* **Configuração isolada por ambiente:** basta copiar `config.example.json` para `config.local.json` (ignorado pelo Git) para definir o servidor Samba, título, pasta de logs e modelos de computador da sua infraestrutura.
 * **Importação de planilhas (`.ods`, `.xlsx`, `.csv`):** arraste a lista de softwares dos professores para detectar automaticamente os itens no catálogo, remover duplicados e filtrar por modelo de máquina.
-* **Descoberta automática de fontes:** ao cadastrar um novo software pelo nome, busca automaticamente o pacote oficial no **Winget** (`api.winget.run` + `microsoft/winget-pkgs`) ou **GitHub Releases**, inferindo padrão de arquivo e argumentos silenciosos.
-* **Acesso direto ao Samba sem resquícios no PC:** autentica via `smbclient` usando pipe anônimo em memória (`/dev/fd/N`). Usuário e senha ficam **apenas na memória RAM** durante a sessão (sem gravar em disco, `localStorage`, `sessionStorage` ou cookies).
-* **Links manuais memorizados:** softwares que exigem login ou não possuem link direto podem receber a URL pela interface; o link é salvo no catálogo e baixado direto para o destino.
+* **Descoberta automática de fontes e comandos (Winget + GitHub Releases):** lê `InstallerType`, `InstallerSwitches.Silent` e `DisplayName` direto dos manifestos YAML oficiais do Winget.
+* **Detecção automática de engine no instalador (modo `AUTO`):** inspeciona o binário (`.msi`, `.msix`, **Inno Setup**, **BitRock InstallBuilder**, **NSIS**, **NSIS Multi-User**, **WiX Burn**, **InstallShield**, **install4j**, **Squirrel**), faz auto-retry para erro NSIS `666660` e cai para modo interativo se a engine for desconhecida.
+* **Acesso direto ao Samba sem resquícios no PC:** autentica via `smbclient` usando pipe anônimo em memória (`/dev/fd/N`). Usuário e senha ficam **apenas na memória RAM** durante a sessão.
 * **Instalador Windows de 1 clique (`.bat` + `.ps1`):**
   * Eleva automaticamente como Administrador e conecta ao Samba com `/persistent:no` (desconectando ao final).
-  * **Detecção automática de softwares já instalados** (Registro do Windows + caminhos de executáveis em `Program Files` e `AppData`).
-  * **Cópia local 1 por 1** para `%TEMP%` com `Unblock-File`, progresso em MB/% e exclusão imediata após instalar (sem pop-ups de aviso de segurança de rede e mais rápido para arquivos grandes).
-  * **Suporte a portáteis (`.zip`, `.rar`, `.7z`, `.jar`)** com configuração automática de `PATH`.
-  * **Atalhos automáticos na Área de Trabalho Pública** (`C:\Users\Public\Desktop`) para aplicativos gráficos.
-  * **Log completo** no diretório configurado em `log_dir_windows` (padrão `C:\Logs_Softwares\`) com resumo final e listagem de erros garantidos mesmo em caso de interrupção (`Ctrl+C`).
-* **Tela Computadores:** matriz interativa **Softwares × Modelos de Máquinas** com marcação manual, registro de erros/motivos, geração de `.bat + .ps1` apenas dos faltantes de um modelo e endpoint `POST /api/machines/report` com identificação automática de hardware via WMI (`Win32_ComputerSystem`).
+  * **Detecção automática de softwares já instalados** (Registro do Windows, pacotes MSIX/Appx, impressoras virtuais e caminhos de executáveis).
+  * **Cópia local 1 por 1** para `%TEMP%` com `Unblock-File`, progresso em MB/% e exclusão imediata após instalar.
+  * **Suporte a portáteis (`.zip`, `.rar`, `.7z`, `.jar`)** com configuração automática de `PATH` e **atalhos na Área de Trabalho Pública** (`C:\Users\Public\Desktop`).
+  * **Log `.log` + relatório estruturado `.json`** salvos juntos na pasta de logs (mesmo em caso de `Ctrl+C`), prontos para arrastar na aba **Computadores**.
+* **Tela Computadores:** matriz interativa **Softwares × Modelos de Máquinas** com drag-and-drop de relatórios `.json`/`.log`, janela de resumo ao clicar em qualquer modelo (instalados, erros e faltantes), geração de `.bat + .ps1` apenas dos faltantes e endpoint `POST /api/machines/report` com identificação automática de hardware via WMI.
 
 ## Pré-requisitos
 
@@ -67,20 +67,26 @@ python3 app.py --host 0.0.0.0 --port 8765   # permite receber relatórios das es
 
 ```text
 .
-├── app.py                        # Servidor web HTTP + SSE, gerador .ps1/.bat e APIs
-├── baixar_softwares_2027_v2.py   # Motor de resolução Winget/Web, SHA256 e CLI standalone
-├── smb_client.py                 # Cliente SMB direto via smbclient com credenciais em memória
-├── software_discovery.py         # Descoberta automática de Winget IDs e GitHub Releases
-├── spreadsheet_parser.py         # Leitor nativo de planilhas .ods, .xlsx e .csv
-├── catalogo_softwares.json       # Catálogo unificado de softwares
-├── config.example.json           # Modelo de configuração customizável (copie para config.local.json)
-├── instalar_softwares_2027.ps1   # Script PowerShell base
-├── guia_de_download_e_instala_o.md
-└── static/
-    └── index.html                # Interface web minimalista (Flaticon UIcons Solid)
+├── app.py                              # Servidor web HTTP + SSE, gerador .ps1/.bat e APIs
+├── config.example.json                 # Modelo de configuração (copie para config.local.json)
+├── README.md
+├── data/
+│   └── catalogo_softwares.json         # Catálogo de softwares (gerenciado pela interface)
+├── docs/
+│   └── guia-instalacao.md              # Guia detalhado de uso CLI e Windows
+├── labsync/
+│   ├── __init__.py
+│   ├── downloader.py                   # Motor Winget/Web/SHA256 e CLI standalone
+│   ├── smb_client.py                   # Cliente SMB em memória via smbclient
+│   ├── software_discovery.py           # Descoberta automática de Winget e GitHub Releases
+│   └── spreadsheet_parser.py           # Leitor nativo de planilhas .ods, .xlsx e .csv
+├── scripts/
+│   └── instalar_softwares_base.ps1     # Script PowerShell base de referência
+└── web/
+    └── index.html                      # Interface web minimalista (Flaticon UIcons Solid)
 ```
 
 ## Segurança
 
 * Credenciais SMB nunca são gravadas em disco, logs, variáveis de ambiente ou armazenamento do navegador.
-* `config.local.json`, planilhas (`.ods`, `.xlsx`, `.csv`), scripts gerados por perfil, logs e o inventário local (`maquinas_status.json`) estão listados no `.gitignore` para evitar exposição acidental de dados internos no Git.
+* `config.local.json`, `maquinas_status.json`, `output/`, planilhas (`.ods`, `.xlsx`, `.csv`) e logs estão listados no `.gitignore` para evitar exposição acidental de dados internos no Git.

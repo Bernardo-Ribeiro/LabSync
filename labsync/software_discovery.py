@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 from urllib.parse import quote, unquote, urlparse
 
-import baixar_softwares_2027_v2 as engine
+from . import downloader as engine
 
 
 def _norm(texto: str) -> str:

@@ -18,6 +18,7 @@ config.local.json
 .env.*
 
 # Scripts gerados dinamicamente e relatórios/logs
+output/
 instalar_softwares_lab_*.ps1
 instalar_softwares_lab_*.bat
 relatorio_downloads_*.txt

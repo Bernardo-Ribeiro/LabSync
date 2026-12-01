@@ -9,22 +9,21 @@ Mantenha os arquivos organizados no compartilhamento de rede (Samba) seguindo es
 ```text
 \\SERVIDOR\Softwares\   (smb://SERVIDOR/Softwares/)
 ├── Scripts/
-│   ├── baixar_softwares_2027_v2.py       # Script Linux para download
-│   ├── instalar_softwares_2027.ps1       # Script Windows para instalação
-│   └── guia_de_download_e_instala_o.md   # Guia de uso
+│   ├── instalar_softwares_<perfil>.bat   # Launcher de 1 clique (gerado pelo LabSync)
+│   └── instalar_softwares_<perfil>.ps1   # Script PowerShell gerado pelo LabSync
 └── Instaladores/                         # Pasta onde os .exe/.msi/.zip/.jar ficam salvos
 ```
 
 ## Passo 1: Baixar os Instaladores (no Linux)
 
-O script em Python consulta os repositórios oficiais (via manifestos do *Winget* e páginas dos fabricantes), valida a integridade (`SHA256`) e salva tudo diretamente no compartilhamento configurado em `config.local.json` (ex.: `smb://SERVIDOR/Softwares/Instaladores`), resolvendo automaticamente a montagem CIFS ou GVFS ativa no sistema.
+Pela interface web (`python3 app.py`) ou via linha de comando (`python3 -m labsync.downloader`), o motor consulta os repositórios oficiais (via manifestos do *Winget* e páginas dos fabricantes), valida a integridade (`SHA256`) e salva tudo diretamente no compartilhamento configurado em `config.local.json` (ex.: `smb://SERVIDOR/Softwares/Instaladores`).
 
-### Como executar
+### Como executar via CLI
 
-No terminal do Linux, rode o script (ele lê automaticamente `default_destino` de `config.local.json` ou `SMB_DESTINO_PADRAO`):
+No terminal do Linux, rode o módulo downloader (ele lê automaticamente `default_destino` de `config.local.json` ou `SMB_DESTINO_PADRAO`):
 
 ```bash
-python3 baixar_softwares_2027_v2.py
+python3 -m labsync.downloader
 ```
 
 *(Caso o compartilhamento ainda não esteja montado no Linux, o script tenta montar via `gio mount "smb://SERVIDOR/Softwares"`. Se preferir informar outro destino, use `--destino "smb://SERVIDOR/Softwares/Instaladores"` ou um caminho local.)*
@@ -51,7 +50,7 @@ Com a pasta de instaladores preenchida na rede, vá até a máquina Windows que 
 
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
-& "\\SERVIDOR\Softwares\Scripts\instalar_softwares_2027.ps1" -PastaInstaladores "\\SERVIDOR\Softwares\Instaladores"
+& "\\SERVIDOR\Softwares\Scripts\instalar_softwares_base.ps1" -PastaInstaladores "\\SERVIDOR\Softwares\Instaladores"
 ```
 
 ### O que o script faz automaticamente

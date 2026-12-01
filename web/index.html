@@ -919,17 +919,24 @@
         <input type="text" id="novo-args" style="flex:1;" placeholder="AUTO (ou ex: /allusers /S)" />
       </div>
       <details id="novo-det-avancado">
-        <summary class="small" style="cursor:pointer; color:var(--text-secondary);">Detecção de software já instalado (opcional)</summary>
+        <summary class="small" style="cursor:pointer; color:var(--text-secondary);">Detecção de instalação e atalho (opcional)</summary>
         <div style="display:grid; gap:8px; margin-top:8px;">
           <input type="text" id="novo-check-reg" placeholder="Nome/Regex no Registro do Windows (preenchido pelo Winget)" />
           <input type="text" id="novo-check-path" placeholder="Caminho do executável (ex: C:\Program Files\App\app.exe; separar com ;)" />
+          <input type="text" id="novo-shortcut-path" placeholder="Executável do atalho na Área de Trabalho (opcional, se diferente acima)" />
+          <label class="small" style="display:inline-flex; align-items:center; gap:6px; color:var(--text);">
+            <input type="checkbox" id="novo-create-shortcut" checked /> Criar atalho na Área de Trabalho Pública (Fase 4)
+          </label>
         </div>
       </details>
       <input type="text" id="novo-nota" placeholder="Observação" />
     </div>
-    <div class="row" style="justify-content:flex-end; margin-top:14px;">
-      <button onclick="document.getElementById('modal-novo').close()">Cancelar</button>
-      <button class="btn-primary" id="btn-salvar-novo" onclick="salvarNovoSoftware()"><i class="fi fi-sr-check"></i> Salvar</button>
+    <div class="row" style="justify-content:space-between; margin-top:14px;">
+      <button type="button" id="btn-excluir-novo" onclick="excluirSoftwareEditado()" style="display:none; color:var(--red); border-color:var(--red-border);"><i class="fi fi-sr-trash"></i> Excluir</button>
+      <div class="row" style="margin-left:auto;">
+        <button onclick="document.getElementById('modal-novo').close()">Cancelar</button>
+        <button class="btn-primary" id="btn-salvar-novo" onclick="salvarNovoSoftware()"><i class="fi fi-sr-check"></i> Salvar</button>
+      </div>
     </div>
   </dialog>
 
@@ -1718,6 +1725,9 @@
       document.getElementById("novo-fase").value = "silencioso";
       document.getElementById("novo-check-reg").value = "";
       document.getElementById("novo-check-path").value = "";
+      document.getElementById("novo-shortcut-path").value = "";
+      document.getElementById("novo-create-shortcut").checked = true;
+      document.getElementById("btn-excluir-novo").style.display = "none";
       document.getElementById("novo-det-avancado").open = false;
       document.getElementById("novo-nota").value = "";
       document.getElementById("discover-box").style.display = "none";
@@ -1745,7 +1755,10 @@
       document.getElementById("novo-args").value = sw.args_ps1 || (sw.fase_ps1 === "silencioso" ? "AUTO" : "");
       document.getElementById("novo-check-reg").value = sw.check_registry || "";
       document.getElementById("novo-check-path").value = sw.check_path || "";
-      document.getElementById("novo-det-avancado").open = !!(sw.check_registry || sw.check_path);
+      document.getElementById("novo-shortcut-path").value = sw.shortcut_path || "";
+      document.getElementById("novo-create-shortcut").checked = sw.create_shortcut !== false;
+      document.getElementById("btn-excluir-novo").style.display = "inline-flex";
+      document.getElementById("novo-det-avancado").open = !!(sw.check_registry || sw.check_path || sw.shortcut_path || sw.create_shortcut === false);
       document.getElementById("novo-nota").value = sw.nota || "";
       document.getElementById("discover-box").style.display = "none";
       document.getElementById("discover-list").innerHTML = "";
@@ -1838,6 +1851,8 @@
           args_ps1: document.getElementById("novo-args").value.trim(),
           check_registry: document.getElementById("novo-check-reg").value.trim(),
           check_path: document.getElementById("novo-check-path").value.trim(),
+          shortcut_path: document.getElementById("novo-shortcut-path").value.trim(),
+          create_shortcut: document.getElementById("novo-create-shortcut").checked,
           nota: document.getElementById("novo-nota").value.trim(),
           auto_discover: !editId,
         };
@@ -1864,6 +1879,7 @@
         }
         popularCategorias();
         renderTabela();
+        renderMatrizMaquinas();
         document.getElementById("modal-novo").close();
         if (editId) {
           toast(`"${data.item.nome}" atualizado no catálogo`, "fi-sr-disk");
@@ -1874,6 +1890,31 @@
       } finally {
         btn.disabled = false;
       }
+    }
+
+    async function excluirSoftwareEditado() {
+      const editId = document.getElementById("novo-edit-id").value.trim();
+      const nome = document.getElementById("novo-nome").value.trim() || editId;
+      if (!editId) return;
+      if (!confirm(`Remover "${nome}" do catálogo?`)) return;
+      const resp = await fetch("/api/catalog/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: editId }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) {
+        toast(data.error || "Erro ao excluir software", "fi-sr-exclamation");
+        return;
+      }
+      CATALOGO = data.catalogo;
+      SELECTED.delete(editId);
+      delete ITEMS[editId];
+      popularCategorias();
+      renderTabela();
+      renderMatrizMaquinas();
+      document.getElementById("modal-novo").close();
+      toast(`"${nome}" removido do catálogo`, "fi-sr-trash");
     }
 
     function abrirModalLink(swId) {
