@@ -38,16 +38,47 @@ def _inferir_padrao_arquivo(filename: str, nome_fallback: str) -> str:
     return f"*{stem_glob}*{ext}".replace("**", "*")
 
 
-def _inferir_fase_e_args(filename: str) -> tuple[str, str]:
+def _limpar_display_name_regex(display_name: str) -> str:
+    """Remove sufixos de versão do DisplayName do Winget para gerar um padrão de Registro durável."""
+    if not display_name:
+        return ""
+    limpo = re.sub(r"\s+v?\d+(?:\.\d+)+.*$", "", display_name.strip(), flags=re.IGNORECASE).strip(" -()")
+    if len(limpo) < 3:
+        limpo = display_name.strip()
+    return re.escape(limpo)
+
+
+def _inferir_fase_e_args(
+    filename: str,
+    installer_type: str = "",
+    silent_switch: str = "",
+    scope: str = "",
+    nested_type: str = "",
+) -> tuple[str, str]:
     ext = Path(filename).suffix.lower() if filename else ".exe"
-    if ext == ".msi":
-        return "silencioso", "/qn /norestart"
-    if ext in (".zip", ".7z", ".jar"):
+    itype = (installer_type or "").lower()
+    ntype = (nested_type or "").lower()
+
+    if itype == "portable" or (itype == "zip" and ntype == "portable"):
         return "portatil", ""
-    low = (filename or "").lower()
-    if "setup" in low and "nsis" not in low:
-        return "silencioso", "/VERYSILENT /NORESTART"
-    return "silencioso", "/S"
+    if silent_switch:
+        return "silencioso", silent_switch
+    if itype in ("msi", "wix") or ext == ".msi":
+        return "silencioso", "/qn /norestart"
+    if itype == "inno":
+        return "silencioso", "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-"
+    if itype == "burn":
+        return "silencioso", "/quiet /norestart"
+    if itype == "installshield":
+        return "silencioso", '/s /v"/qn /norestart"'
+    if itype == "nullsoft":
+        return "silencioso", "/allusers /S" if scope == "machine" else "AUTO"
+    if itype in ("msix", "appx") or ext in (".msix", ".appx", ".msixbundle"):
+        return "silencioso", "AUTO"
+    if ext in (".zip", ".7z", ".rar", ".jar") and ntype not in ("exe", "msi", "inno", "nullsoft"):
+        return "portatil", ""
+    # Padrão seguro: "AUTO" deixa o script PowerShell detectar a engine do .exe em tempo de execução
+    return "silencioso", "AUTO"
 
 
 def _score_nome(query: str, candidato_nome: str, pkg_id: str = "") -> float:
@@ -91,18 +122,35 @@ def buscar_winget(nome: str, limite: int = 5) -> list[dict]:
         download_url = ""
         versao = ""
         filename = ""
-        # Resolve URL real para os 2 melhores candidatos (economiza requisições)
+        itype = ""
+        ntype = ""
+        scope = ""
+        silent_switch = ""
+        display_name = ""
+        # Resolve URL e metadados reais do YAML para os 2 melhores candidatos
         if idx < 2:
             try:
-                dl_url, _, ver = engine.resolver_winget(pkg_id)
-                download_url = dl_url
-                versao = ver
-                filename = engine.nome_seguro(unquote(Path(urlparse(dl_url).path).name))
+                info = engine.resolver_winget_detalhado(pkg_id)
+                download_url = info["url"]
+                versao = info["version"]
+                itype = info.get("installer_type", "")
+                ntype = info.get("nested_type", "")
+                scope = info.get("scope", "")
+                silent_switch = info.get("silent_switch", "")
+                display_name = info.get("display_name", "")
+                filename = engine.nome_seguro(unquote(Path(urlparse(download_url).path).name))
             except Exception:
                 pass
 
         padrao = _inferir_padrao_arquivo(filename, pkg_nome)
-        fase, args = _inferir_fase_e_args(filename)
+        fase, args = _inferir_fase_e_args(
+            filename,
+            installer_type=itype,
+            silent_switch=silent_switch,
+            scope=scope,
+            nested_type=ntype,
+        )
+        check_registry = _limpar_display_name_regex(display_name)
         resultados.append({
             "origem": "Winget",
             "nome": pkg_nome,
@@ -113,9 +161,11 @@ def buscar_winget(nome: str, limite: int = 5) -> list[dict]:
             "download_url": download_url,
             "versao": versao,
             "filename": filename,
+            "installer_type": itype,
             "padrao_arquivo": padrao,
             "fase_ps1": fase,
             "args_ps1": args,
+            "check_registry": check_registry,
             "score": score,
         })
     return resultados

@@ -458,7 +458,7 @@
     "nota": "RStudio Desktop gratuito.",
     "fase_ps1": "silencioso",
     "padrao_arquivo": "*RStudio-*.exe",
-    "args_ps1": "/S",
+    "args_ps1": "/allusers /S",
     "ordem": 42
   },
   {
@@ -563,11 +563,17 @@
     "url_fallback": "https://argouml-tigris-org.github.io/tigris/argouml/",
     "nome_preferido": "ArgoUML-0.34-setup.exe",
     "filtro": "ArgoUML-0\\.34.*setup\\.exe",
-    "nota": "Preferir exatamente a versão 0.34.",
-    "fase_ps1": "silencioso",
-    "padrao_arquivo": "*ArgoUML-0.34*setup.exe",
-    "args_ps1": "/S",
-    "ordem": 61
+    "nota": "Extraído automaticamente para C:\\Tools\\ArgoUML usando o Java 64-bit instalado (evita pedido de Java 32-bit).",
+    "fase_ps1": "portatil",
+    "padrao_arquivo": "*ArgoUML-0.34*.*",
+    "args_ps1": "",
+    "ordem": 61,
+    "portable": {
+      "tipo": "argouml_extract",
+      "destino": "C:\\Tools\\ArgoUML",
+      "add_path": ""
+    },
+    "check_path": "C:\\Tools\\ArgoUML\\argouml.jar;C:\\Tools\\ArgoUML\\*\\argouml.jar;C:\\Program Files (x86)\\ArgoUML\\argouml.jar;C:\\Program Files\\ArgoUML\\argouml.jar"
   },
   {
     "id": "brmodelo",
@@ -655,13 +661,13 @@
     ],
     "categoria": "Engenharia / Modelagem",
     "winget_id": "",
-    "url_fallback": "https://univali-lite.github.io/Portugol-Studio/",
+    "url_fallback": "https://github.com/UNIVALI-LITE/Portugol-Studio/releases",
     "nome_preferido": "",
     "filtro": "",
     "nota": "Instalador Windows.",
     "fase_ps1": "silencioso",
     "padrao_arquivo": "*portugol-studio-*.exe",
-    "args_ps1": "/S",
+    "args_ps1": "--mode unattended --unattendedmodeui none",
     "ordem": 66
   },
   {
@@ -772,7 +778,7 @@
     "nota": "Instalador oficial Windows x64.",
     "fase_ps1": "silencioso",
     "padrao_arquivo": "*kicad-*-x86_64.exe",
-    "args_ps1": "/S",
+    "args_ps1": "/S /allusers",
     "ordem": 72
   },
   {
@@ -879,7 +885,7 @@
     "nota": "Gerenciador Unity; o Editor deve ser instalado via Hub.",
     "fase_ps1": "silencioso",
     "padrao_arquivo": "*UnityHubSetup*.exe",
-    "args_ps1": "/S",
+    "args_ps1": "/allusers /S",
     "ordem": 83
   },
   {
@@ -935,7 +941,7 @@
     "nota": "CutePDF Writer para Windows.",
     "fase_ps1": "silencioso",
     "padrao_arquivo": "*CuteWriter*.*",
-    "args_ps1": "/verysilent /no3d",
+    "args_ps1": "/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /no3d",
     "ordem": 86
   },
   {

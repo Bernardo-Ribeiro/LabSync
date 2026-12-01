@@ -533,11 +533,11 @@ REGISTRO_DETECCAO = {
     "pycharm": r"PyCharm",
     "codeblocks": r"Code::Blocks|CodeBlocks",
     "devcpp": r"Dev-C\+\+",
-    "r_lang": r"^R\s+for\s+Windows\b",
+    "r_lang": r"^R\s+for\s+Windows\b|^R\s+\d+\.\d+",
     "rstudio": r"RStudio",
     "mongodb": r"MongoDB\s+\d.*Server",
     "mongodb_compass": r"MongoDB\s+Compass",
-    "mysql_workbench": r"MySQL\s+Workbench",
+    "mysql_workbench": r"MySQL\s*Workbench",
     "postman": r"^Postman",
     "drawio": r"draw\.io",
     "argouml": r"ArgoUML",
@@ -556,10 +556,10 @@ REGISTRO_DETECCAO = {
     "docker_desktop": r"Docker\s+Desktop",
     "virtualbox": r"Oracle.*VirtualBox",
     "github_desktop": r"GitHub\s+Desktop",
-    "unity_hub": r"Unity\s+Hub",
+    "unity_hub": r"Unity\s*Hub",
     "seb": r"Safe\s+Exam\s+Browser",
     "filezilla": r"FileZilla",
-    "cutepdf": r"CutePDF\s+Writer",
+    "cutepdf": r"CutePDF\s*Writer",
     "7zip": r"7-Zip",
     "chrome": r"Google\s+Chrome",
     "firefox": r"Mozilla\s+Firefox",
@@ -587,6 +587,7 @@ PORTATIL_CHECK = {
     "brmodelo": r"C:\Tools\BrModelo\brModelo.jar",
     "eclipse_java": r"C:\Tools\Eclipse\*\eclipse.exe",
     "visualg": r"C:\Tools\Visualg\*\visualg*.exe;C:\Tools\Visualg\visualg*.exe",
+    "argouml": r"C:\Tools\ArgoUML\argouml.jar;C:\Tools\ArgoUML\*\argouml.jar;C:\Program Files (x86)\ArgoUML\argouml.jar;C:\Program Files\ArgoUML\argouml.jar",
 }
 
 CAMINHO_DETECCAO = {
@@ -608,31 +609,32 @@ CAMINHO_DETECCAO = {
     "pycharm": r"C:\Program Files\JetBrains\PyCharm*\bin\pycharm64.exe",
     "codeblocks": r"C:\Program Files\CodeBlocks\codeblocks.exe",
     "devcpp": r"C:\Program Files (x86)\Embarcadero\Dev-Cpp\devcpp.exe;C:\Program Files (x86)\Dev-Cpp\devcpp.exe",
-    "r_lang": r"C:\Program Files\R\R-*\bin\R.exe",
-    "rstudio": r"C:\Program Files\RStudio\rstudio.exe",
+    "r_lang": r"C:\Program Files\R\R-*\bin\R.exe;C:\Program Files\R\R-*\bin\x64\R.exe;C:\Users\*\AppData\Local\Programs\R\R-*\bin\R.exe",
+    "rstudio": r"C:\Program Files\RStudio\rstudio.exe;C:\Program Files\RStudio\bin\rstudio.exe;C:\Users\*\AppData\Local\Programs\RStudio\rstudio.exe",
     "mongodb": r"C:\Program Files\MongoDB\Server\*\bin\mongod.exe",
     "mongodb_compass": r"C:\Program Files\MongoDB Compass\MongoDBCompass.exe;C:\Users\*\AppData\Local\MongoDBCompass\MongoDBCompass.exe",
-    "mysql_workbench": r"C:\Program Files\MySQL\MySQL Workbench*\MySQLWorkbench.exe",
+    "mysql_workbench": r"C:\Program Files\MySQL\MySQL Workbench*\MySQLWorkbench.exe;C:\Program Files (x86)\MySQL\MySQL Workbench*\MySQLWorkbench.exe;C:\Program Files\MySQL\*\MySQLWorkbench.exe;C:\Program Files\Oracle\MySQL Workbench*\MySQLWorkbench.exe",
     "postman": r"C:\Program Files\Postman\Postman.exe;C:\Users\*\AppData\Local\Postman\Postman.exe",
     "drawio": r"C:\Program Files\draw.io\draw.io.exe",
-    "argouml": r"C:\Program Files (x86)\ArgoUML\argouml.jar",
+    "argouml": r"C:\Program Files (x86)\ArgoUML\argouml.jar;C:\Program Files\ArgoUML\argouml.jar",
     "pencil": r"C:\Program Files\Pencil\Pencil.exe;C:\Program Files (x86)\Evolus\Pencil\pencil.exe",
     "visual_paradigm": r"C:\Program Files\Visual Paradigm*\bin\Visual Paradigm.exe",
     "ganttproject": r"C:\Program Files (x86)\GanttProject*\ganttproject.exe",
-    "portugol": r"C:\Program Files (x86)\Portugol Studio\portugol-studio.exe;C:\Program Files\Portugol Studio\portugol-studio.exe",
+    "portugol": r"C:\Program Files (x86)\Portugol Studio\*.exe;C:\Program Files\Portugol Studio\*.exe;C:\Users\*\AppData\Local\Programs\Portugol Studio\*.exe",
     "pseint": r"C:\Program Files (x86)\PSeInt\wxPSeInt.exe;C:\Program Files\PSeInt\wxPSeInt.exe",
     "geogebra": r"C:\Users\*\AppData\Local\GeoGebra_6\GeoGebra.exe;C:\Program Files\GeoGebra*\GeoGebra.exe",
     "scilab": r"C:\Program Files\scilab-202*\bin\WScilex.exe",
     "qgis": r"C:\Program Files\QGIS*\bin\qgis*.exe",
-    "kicad": r"C:\Program Files\KiCad\*\bin\kicad.exe",
+    "kicad": r"C:\Program Files\KiCad\*\bin\kicad.exe;C:\Program Files\KiCad\bin\kicad.exe;C:\Users\*\AppData\Local\Programs\KiCad\*\bin\kicad.exe",
     "blender": r"C:\Program Files\Blender Foundation\Blender*\blender.exe",
     "stellarium": r"C:\Program Files\Stellarium\stellarium.exe",
     "docker_desktop": r"C:\Program Files\Docker\Docker\Docker Desktop.exe",
     "virtualbox": r"C:\Program Files\Oracle\VirtualBox\VirtualBox.exe",
     "github_desktop": r"C:\Users\*\AppData\Local\GitHubDesktop\GitHubDesktop.exe;C:\Program Files\GitHub Desktop\GitHubDesktop.exe",
-    "unity_hub": r"C:\Program Files\Unity Hub\Unity Hub.exe",
+    "unity_hub": r"C:\Program Files\Unity Hub\Unity Hub.exe;C:\Users\*\AppData\Local\Programs\Unity Hub\Unity Hub.exe",
     "seb": r"C:\Program Files\SafeExamBrowser\Application\SafeExamBrowser.exe",
     "filezilla": r"C:\Program Files\FileZilla FTP Client\filezilla.exe",
+    "cutepdf": r"C:\Program Files (x86)\Acro Software\CutePDF Writer\*.exe;C:\Program Files\Acro Software\CutePDF Writer\*.exe",
     "7zip": r"C:\Program Files\7-Zip\7z.exe",
     "chrome": r"C:\Program Files\Google\Chrome\Application\chrome.exe",
     "firefox": r"C:\Program Files\Mozilla Firefox\firefox.exe",
@@ -671,9 +673,10 @@ ATALHO_EXECUTAVEL_EXTRA = {
     "eclipse_java": r"C:\Tools\Eclipse\*\eclipse.exe",
     "zoomit": r"C:\Tools\ZoomIt\ZoomIt*.exe",
     "visualg": r"C:\Tools\Visualg\*\visualg*.exe;C:\Tools\Visualg\visualg*.exe",
+    "argouml": r"C:\Tools\ArgoUML\ArgoUML.bat",
 }
 
-EXTENSOES_ARQUIVO = engine.EXTENSOES + (".rar",)
+EXTENSOES_ARQUIVO = engine.EXTENSOES + (".rar", ".msix", ".appx", ".msixbundle")
 
 
 def _ps_single_quote(texto: str) -> str:
@@ -681,12 +684,24 @@ def _ps_single_quote(texto: str) -> str:
 
 
 def _padrao_registro_software(item: dict) -> str:
+    custom = (item.get("check_registry") or "").strip()
+    if custom:
+        return custom
     if item["id"] in REGISTRO_DETECCAO:
         return REGISTRO_DETECCAO[item["id"]]
     nome = (item.get("nome") or "").strip()
     if len(nome) >= 4:
         return re.escape(nome)
     return ""
+
+
+def _caminho_deteccao_software(item: dict, portatil: bool = False) -> str:
+    custom = (item.get("check_path") or "").strip()
+    if custom:
+        return custom
+    if portatil:
+        return PORTATIL_CHECK.get(item["id"], "")
+    return CAMINHO_DETECCAO.get(item["id"], "")
 
 
 def gerar_script_ps1(
@@ -754,13 +769,14 @@ def gerar_script_ps1(
         '$ReportFile = Join-Path $LogDir "${BaseNomeRelatorio}.json"',
         "",
         "function Add-Relatorio {",
-        '    param([string]$SoftwareId, [string]$Nome, [string]$Status, [string]$Motivo = "", [int]$ExitCode = 0)',
+        '    param([string]$SoftwareId, [string]$Nome, [string]$Status, [string]$Motivo = "", [int]$ExitCode = 0, [string]$Comando = "")',
         "    $script:RelatorioItens += [PSCustomObject]@{",
         "        software_id = $SoftwareId",
         "        nome        = $Nome",
         "        status      = $Status",
         "        motivo      = $Motivo",
         "        exit_code   = $ExitCode",
+        "        comando     = $Comando",
         "    }",
         "}",
         "",
@@ -793,6 +809,15 @@ def gerar_script_ps1(
         "    }",
         '    $msi = Get-ItemProperty -Path "HKLM:\\Software\\Classes\\Installer\\Products\\*" -ErrorAction SilentlyContinue | Where-Object { $_.ProductName }',
         "    if ($msi) { $nomes += ($msi | ForEach-Object { $_.ProductName.ToString() }) }",
+        "    try {",
+        "        $appx = Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue",
+        "        if (-not $appx) { $appx = Get-AppxPackage -ErrorAction SilentlyContinue }",
+        "        if ($appx) { $nomes += ($appx | ForEach-Object { $_.Name.ToString() }) }",
+        "    } catch {}",
+        "    try {",
+        "        $printers = Get-Printer -ErrorAction SilentlyContinue",
+        "        if ($printers) { $nomes += ($printers | ForEach-Object { $_.Name.ToString() }) }",
+        "    } catch {}",
         "    return ($nomes | Select-Object -Unique)",
         "}",
         "",
@@ -931,20 +956,86 @@ def gerar_script_ps1(
         "        return",
         "    }",
         '    $sevenZip = "C:\\Program Files\\7-Zip\\7z.exe"',
+        "    if (-not (Test-Path -LiteralPath $sevenZip)) {",
+        '        $setup7z = Get-ChildItem -Path $PastaInstaladores -Filter "*7z*x64*.exe" -File -ErrorAction SilentlyContinue | Select-Object -First 1',
+        "        if ($setup7z) {",
+        '            Write-Log "[7-Zip] Instalando extrator previamente para descompactar $ext..." "Cyan"',
+        '            $loc7z = Copy-ParaLocal -Origem $setup7z -Nome "7-Zip"',
+        '            $p7 = Start-Process -FilePath $loc7z -ArgumentList "/S" -PassThru',
+        "            $null = $p7.Handle; $p7.WaitForExit()",
+        "            Remove-TempLocal -CaminhoLocal $loc7z -CaminhoOrigem $setup7z.FullName",
+        "        }",
+        "    }",
         "    if (Test-Path -LiteralPath $sevenZip) {",
         '        $p = Start-Process -FilePath $sevenZip -ArgumentList "x `"$Arquivo`" -o`"$Destino`" -y" -PassThru -NoNewWindow',
         "        $null = $p.Handle; $p.WaitForExit()",
         '        if ($p.ExitCode -ne 0) { throw "7-Zip falhou ao extrair (código $($p.ExitCode))" }',
         "        return",
         "    }",
-        '    $tar = Get-Command "tar.exe" -ErrorAction SilentlyContinue',
-        "    if ($tar) {",
-        '        $p = Start-Process -FilePath $tar.Source -ArgumentList "-xf `"$Arquivo`" -C `"$Destino`"" -PassThru -NoNewWindow',
-        "        $null = $p.Handle; $p.WaitForExit()",
-        '        if ($p.ExitCode -ne 0) { throw "tar.exe falhou ao extrair $ext (código $($p.ExitCode)). Instale o 7-Zip primeiro." }',
-        "        return",
+        '    if ($ext -ne ".exe") {',
+        '        $tar = Get-Command "tar.exe" -ErrorAction SilentlyContinue',
+        "        if ($tar) {",
+        '            $p = Start-Process -FilePath $tar.Source -ArgumentList "-xf `"$Arquivo`" -C `"$Destino`"" -PassThru -NoNewWindow',
+        "            $null = $p.Handle; $p.WaitForExit()",
+        '            if ($p.ExitCode -ne 0) { throw "tar.exe falhou ao extrair $ext (código $($p.ExitCode)). Instale o 7-Zip primeiro." }',
+        "            return",
+        "        }",
         "    }",
         '    throw "Nenhum extrator disponível para $ext (instale o 7-Zip)."',
+        "}",
+        "",
+        "function Detect-InstaladorArgs {",
+        '    param([string]$CaminhoArquivo, [string]$ArgsConfigurados = "")',
+        '    $ext = [System.IO.Path]::GetExtension($CaminhoArquivo).ToLower()',
+        '    if ($ext -in ".msix", ".appx", ".msixbundle") {',
+        '        return @{ Engine = "MSIX"; Args = ""; Tipo = "msix" }',
+        "    }",
+        '    if ($ext -eq ".msi") {',
+        '        $msiA = if ($ArgsConfigurados -and $ArgsConfigurados -ine "AUTO" -and $ArgsConfigurados -match "/q") { $ArgsConfigurados } else { "/qn /norestart" }',
+        '        return @{ Engine = "MSI"; Args = $msiA; Tipo = "msi" }',
+        "    }",
+        '    if ($ArgsConfigurados -and ($ArgsConfigurados.Trim() -ine "AUTO")) {',
+        '        return @{ Engine = "Configurado"; Args = $ArgsConfigurados.Trim(); Tipo = "exe" }',
+        "    }",
+        '    # Modo AUTO: inspeciona metadados + cabeçalho/rodapé do .exe (zero IA, 100% determinístico)',
+        '    $meta = ""',
+        "    try {",
+        "        $vi = (Get-Item -LiteralPath $CaminhoArquivo).VersionInfo",
+        '        $meta = "$($vi.FileDescription) $($vi.ProductName) $($vi.Comments) $($vi.CompanyName) $($vi.InternalName) $($vi.OriginalFilename)"',
+        "    } catch {}",
+        '    $blob = ""',
+        "    try {",
+        "        $fs = [System.IO.File]::OpenRead($CaminhoArquivo)",
+        "        try {",
+        "            $len = $fs.Length",
+        "            $headLen = [int][Math]::Min($len, 524288)",
+        "            $buf1 = New-Object byte[] $headLen",
+        "            $null = $fs.Read($buf1, 0, $headLen)",
+        "            $enc = [System.Text.Encoding]::GetEncoding(28591)",
+        "            $blob = $enc.GetString($buf1)",
+        "            if ($len -gt 524288) {",
+        "                $tailLen = [int][Math]::Min($len - 524288, 262144)",
+        "                $fs.Seek($len - $tailLen, [System.IO.SeekOrigin]::Begin) | Out-Null",
+        "                $buf2 = New-Object byte[] $tailLen",
+        "                $null = $fs.Read($buf2, 0, $tailLen)",
+        "                $blob += $enc.GetString($buf2)",
+        "            }",
+        "        } finally { $fs.Dispose() }",
+        "    } catch {}",
+        '    $tudo = "$meta `n $blob"',
+        '    if ($tudo -match "Inno\\s*Setup") { return @{ Engine = "Inno Setup"; Args = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-"; Tipo = "exe" } }',
+        '    if ($tudo -match "BitRock|InstallBuilder") { return @{ Engine = "BitRock InstallBuilder"; Args = "--mode unattended --unattendedmodeui none"; Tipo = "exe" } }',
+        '    if ($tudo -match "Nullsoft|NSIS") {',
+        '        if ($tudo -match "NsisMultiUser|MultiUser|/allusers") {',
+        '            return @{ Engine = "NSIS Multi-User"; Args = "/allusers /S"; Tipo = "exe" }',
+        "        }",
+        '        return @{ Engine = "NSIS"; Args = "/S"; Tipo = "exe" }',
+        "    }",
+        '    if ($tudo -match "\\.wixburn|WiX\\s+Toolset|WixBundle") { return @{ Engine = "WiX Burn"; Args = "/quiet /norestart"; Tipo = "exe" } }',
+        '    if ($tudo -match "InstallShield") { return @{ Engine = "InstallShield"; Args = "/s /v`"/qn /norestart`""; Tipo = "exe" } }',
+        '    if ($tudo -match "install4j") { return @{ Engine = "install4j"; Args = "-q"; Tipo = "exe" } }',
+        '    if ($tudo -match "Squirrel") { return @{ Engine = "Squirrel"; Args = "--silent"; Tipo = "exe" } }',
+        '    return @{ Engine = "Desconhecida"; Args = ""; Tipo = "manual_fallback" }',
         "}",
         "",
         "function Find-Instalador {",
@@ -988,42 +1079,86 @@ def gerar_script_ps1(
         "",
         '    $script:ItemAtual = $Nome',
         '    $execPath = ""',
+        '    $zipExtractDir = ""',
+        '    $cmdLog = ""',
         "    try {",
         "        $execPath = Copy-ParaLocal -Origem $arquivo -Nome $Nome",
+        '        $alvoExec = $execPath',
+        '        $alvoNome = $arquivo.Name',
         '        if ($arquivo.Extension.ToLower() -in ".zip", ".rar", ".7z") {',
-        '            $destAuto = Join-Path "C:\\Tools" ($Nome -replace "[^a-zA-Z0-9]", "")',
-        '            Write-Log "[$Nome] Extraindo arquivo portátil ($($arquivo.Name)) em $destAuto..." "Green"',
-        "            Expand-Compactado -Arquivo $execPath -Destino $destAuto",
-        '            Write-Log "[$Nome] Extraído em $destAuto." "Gray"',
-        '            Add-Relatorio -SoftwareId $SoftwareId -Nome $Nome -Status "instalado" -ExitCode 0',
+        '            $zipExtractDir = Join-Path $StagingDir ("ext_" + ($SoftwareId -replace "[^a-zA-Z0-9]", ""))',
+        '            Write-Log "[$Nome] Extraindo pacote ($($arquivo.Name))..." "Green"',
+        "            Expand-Compactado -Arquivo $execPath -Destino $zipExtractDir",
+        '            $candidatos = Get-ChildItem -Path $zipExtractDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension.ToLower() -in ".exe", ".msi", ".msix", ".appx" -and $_.Name -notmatch "^unins" }',
+        '            $instaladorInterno = $candidatos | Sort-Object @{Expression={ if ($_.Name -match "setup|install|writer") { 0 } elseif ($_.Extension -ieq ".msi") { 1 } else { 2 } }}, Length -Descending | Select-Object -First 1',
+        "            if ($instaladorInterno) {",
+        '                $alvoExec = $instaladorInterno.FullName',
+        '                $alvoNome = $instaladorInterno.Name',
+        '                Unblock-File -LiteralPath $alvoExec -ErrorAction SilentlyContinue',
+        "            } else {",
+        '                $destAuto = Join-Path "C:\\Tools" ($Nome -replace "[^a-zA-Z0-9]", "")',
+        '                New-Item -ItemType Directory -Path $destAuto -Force | Out-Null',
+        '                Copy-Item -Path (Join-Path $zipExtractDir "*") -Destination $destAuto -Recurse -Force',
+        '                Write-Log "[$Nome] Extraído em $destAuto." "Gray"',
+        '                Add-Relatorio -SoftwareId $SoftwareId -Nome $Nome -Status "instalado" -ExitCode 0 -Comando "Expand-Compactado $($arquivo.Name)"',
+        "                return",
+        "            }",
+        "        }",
+        "        $det = Detect-InstaladorArgs -CaminhoArquivo $alvoExec -ArgsConfigurados $Argumentos",
+        '        $argsFinais = $det.Args',
+        '        if ($det.Tipo -eq "msix") {',
+        '            $cmdLog = "Add-AppxPackage $alvoNome"',
+        '            Write-Log "[$Nome] Instalando pacote MSIX ($alvoNome)..." "Green"',
+        "            Add-AppxPackage -Path $alvoExec -ErrorAction Stop",
+        '            Write-Log "[$Nome] Concluído (MSIX)." "Gray"',
+        '            Add-Relatorio -SoftwareId $SoftwareId -Nome $Nome -Status "instalado" -ExitCode 0 -Comando $cmdLog',
         "            return",
         "        }",
-        '        Write-Log "[$Nome] Executando instalador ($($arquivo.Name))..." "Green"',
-        '        if ($arquivo.Extension -ieq ".msi") {',
-        '            $msiArgs = if ($Argumentos -match "/q") { $Argumentos } else { "/qn /norestart" }',
-        '            $argsMsi = "/i `"$execPath`" $msiArgs"',
+        '        if ($det.Tipo -eq "msi") {',
+        '            $argsMsi = "/i `"$alvoExec`" $argsFinais"',
+        '            $cmdLog = "msiexec.exe /i `"$alvoNome`" $argsFinais"',
+        '            Write-Log "[$Nome] Executando instalador [$($det.Engine)] ($cmdLog)..." "Green"',
         '            $proc = Start-Process -FilePath "msiexec.exe" -ArgumentList $argsMsi -PassThru',
+        '        } elseif ($det.Tipo -eq "manual_fallback") {',
+        '            $cmdLog = "$alvoNome (interativo - engine desconhecida)"',
+        '            Write-Log "[$Nome] Engine não identificada automaticamente — abrindo instalador ($alvoNome)..." "Yellow"',
+        "            $proc = Start-Process -FilePath $alvoExec -PassThru",
         "        } else {",
-        "            $proc = Start-Process -FilePath $execPath -ArgumentList $Argumentos -PassThru",
+        '            $cmdLog = if ($argsFinais) { "$alvoNome $argsFinais" } else { $alvoNome }',
+        '            Write-Log "[$Nome] Executando instalador [$($det.Engine)] ($cmdLog)..." "Green"',
+        '            if ($argsFinais) {',
+        "                $proc = Start-Process -FilePath $alvoExec -ArgumentList $argsFinais -PassThru",
+        "            } else {",
+        "                $proc = Start-Process -FilePath $alvoExec -PassThru",
+        "            }",
         "        }",
         '        Wait-ProcessoAnimado -Proc $proc -Label "[$Nome] Instalando"',
+        '        if ($proc.ExitCode -eq 666660 -and $det.Tipo -eq "exe" -and $argsFinais -notmatch "allusers") {',
+        '            $argsRetry = "/allusers /S"',
+        '            $cmdLog = "$alvoNome $argsRetry"',
+        '            Write-Log "[$Nome] Código 666660 (NSIS Multi-User) — tentando automaticamente com $argsRetry..." "Yellow"',
+        "            $proc = Start-Process -FilePath $alvoExec -ArgumentList $argsRetry -PassThru",
+        '            Wait-ProcessoAnimado -Proc $proc -Label "[$Nome] Reinstalando"',
+        "        }",
         "        if ($proc.ExitCode -in 0, 3010) {",
         '            Write-Log "[$Nome] Concluído (Código: $($proc.ExitCode))." "Gray"',
-        '            Add-Relatorio -SoftwareId $SoftwareId -Nome $Nome -Status "instalado" -ExitCode $proc.ExitCode',
+        '            Add-Relatorio -SoftwareId $SoftwareId -Nome $Nome -Status "instalado" -ExitCode $proc.ExitCode -Comando $cmdLog',
         "        } else {",
         '            Write-Log "[$Nome] Finalizado com alerta/erro (Código: $($proc.ExitCode)). Verifique o log." "Red"',
-        '            Add-Relatorio -SoftwareId $SoftwareId -Nome $Nome -Status "erro" -Motivo "Código de saída $($proc.ExitCode)" -ExitCode $proc.ExitCode',
+        '            Add-Relatorio -SoftwareId $SoftwareId -Nome $Nome -Status "erro" -Motivo "Código de saída $($proc.ExitCode)" -ExitCode $proc.ExitCode -Comando $cmdLog',
         "        }",
         "    } catch {",
         '        Write-Log "[$Nome] Erro ao executar instalador: $_" "Red"',
-        '        Add-Relatorio -SoftwareId $SoftwareId -Nome $Nome -Status "erro" -Motivo "$($_.Exception.Message)" -ExitCode 1',
+        '        Add-Relatorio -SoftwareId $SoftwareId -Nome $Nome -Status "erro" -Motivo "$($_.Exception.Message)" -ExitCode 1 -Comando $cmdLog',
         "    } finally {",
         "        Remove-TempLocal -CaminhoLocal $execPath -CaminhoOrigem $arquivo.FullName",
+        '        if ($zipExtractDir -and (Test-Path -LiteralPath $zipExtractDir)) { Remove-Item -LiteralPath $zipExtractDir -Recurse -Force -ErrorAction SilentlyContinue }',
         "    }",
         "}",
         "",
+        '$EhAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)',
         'Write-Log "=== INÍCIO DA INSTALAÇÃO (Máquina: $($env:COMPUTERNAME) | Modelo: $ModeloDetectado) ===" "Cyan"',
-        'Write-Log "Hardware detectado: Fabricante=\'$FabricanteHW\' | Modelo=\'$ModeloHW\'" "Cyan"',
+        'Write-Log "Hardware detectado: Fabricante=\'$FabricanteHW\' | Modelo=\'$ModeloHW\' | Admin: $EhAdmin" "Cyan"',
         'Write-Log "Programas detectados no Registro do Windows: $($ProgramasInstalados.Count)" "Cyan"',
         'Write-Log "Arquivo de log: $LogFile" "Cyan"',
         'Write-Log "Arquivo de relatório (.json): $ReportFile" "Cyan"',
@@ -1049,7 +1184,7 @@ def gerar_script_ps1(
             tipo = port.get("tipo", "zip")
             dest = port.get("destino", f"C:\\Tools\\{re.sub(r'[^a-zA-Z0-9]', '', item['nome'])}")
             add_path = port.get("add_path", "")
-            check_path = PORTATIL_CHECK.get(item["id"], dest)
+            check_path = _caminho_deteccao_software(item, portatil=True) or dest
             arq_exato = _ps_single_quote((items_state.get(item["id"]) or {}).get("filename", ""))
             linhas.append(f'$script:ItemAtual = "{nome_ps}"')
             linhas.append(f'$jaPort{idx} = Test-SoftwareInstalado -CaminhoCheck "{check_path}"')
@@ -1069,6 +1204,17 @@ def gerar_script_ps1(
                 linhas.append(f'            Unblock-File -LiteralPath "{dest}\\brModelo.jar" -ErrorAction SilentlyContinue')
                 linhas.append(f'            Set-Content -Path "{dest}\\BrModelo.bat" -Value \'@echo off`r`nstart "" javaw -jar "{dest}\\brModelo.jar"\'')
                 linhas.append(f'            Write-Log "[{nome_ps}] Copiado para {dest}." "Gray"')
+            elif tipo == "argouml_extract":
+                linhas.append(f'            $argoLocal{idx} = Copy-ParaLocal -Origem {var} -Nome "{nome_ps}"')
+                linhas.append(f'            Write-Log "[{nome_ps}] Extraindo $({var}.Name) em {dest} (compatível com Java 64-bit)..." "Green"')
+                linhas.append(f'            Expand-Compactado -Arquivo $argoLocal{idx} -Destino "{dest}"')
+                linhas.append(f'            Remove-TempLocal -CaminhoLocal $argoLocal{idx} -CaminhoOrigem {var}.FullName')
+                linhas.append(f'            Remove-Item -LiteralPath "{dest}\\$PLUGINSDIR" -Recurse -Force -ErrorAction SilentlyContinue')
+                linhas.append(f'            $argoJar{idx} = Get-ChildItem -Path "{dest}" -Recurse -Filter "argouml.jar" -File -ErrorAction SilentlyContinue | Select-Object -First 1')
+                linhas.append(f'            $argoJarPath{idx} = if ($argoJar{idx}) {{ $argoJar{idx}.FullName }} else {{ "{dest}\\argouml.jar" }}')
+                linhas.append(f'            $batArgo = "@echo off`r`nsetlocal`r`nset `"JAVA_BIN=javaw`"`r`nfor /d %%D in (`"C:\\Program Files\\Java\\jre*`") do if exist `"%%~D\\bin\\javaw.exe`" set `"JAVA_BIN=%%~D\\bin\\javaw.exe`"`r`nstart `"`" `"%JAVA_BIN%`" -Xmx512m -jar `"$argoJarPath{idx}`""')
+                linhas.append(f'            Set-Content -Path "{dest}\\ArgoUML.bat" -Value $batArgo -Encoding ASCII')
+                linhas.append(f'            Write-Log "[{nome_ps}] Extraído em {dest} com launcher ArgoUML.bat." "Gray"')
             else:
                 linhas.append(f'            $zipLocal{idx} = Copy-ParaLocal -Origem {var} -Nome "{nome_ps}"')
                 linhas.append(f'            Write-Log "[{nome_ps}] Extraindo $({var}.Name) em {dest}..." "Green"')
@@ -1097,7 +1243,7 @@ def gerar_script_ps1(
             padrao_ps = item.get("padrao_arquivo", "").replace('"', '`"')
             args_ps = item.get("args_ps1", "").replace('"', '`"')
             reg_ps = _ps_single_quote(_padrao_registro_software(item))
-            chk_ps = _ps_single_quote(CAMINHO_DETECCAO.get(item["id"], ""))
+            chk_ps = _ps_single_quote(_caminho_deteccao_software(item))
             exato_ps = _ps_single_quote((items_state.get(item["id"]) or {}).get("filename", ""))
             linhas.append(f'    @("{sw_id_ps}", "{nome_ps}", "{padrao_ps}", "{args_ps}", \'{reg_ps}\', \'{chk_ps}\', \'{exato_ps}\'){virgula}')
         linhas += [
@@ -1120,7 +1266,7 @@ def gerar_script_ps1(
             nome_ps = item["nome"].replace('"', '`"')
             padrao_ps = item.get("padrao_arquivo", "").replace('"', '`"')
             reg_ps = _ps_single_quote(_padrao_registro_software(item))
-            chk_ps = _ps_single_quote(CAMINHO_DETECCAO.get(item["id"], ""))
+            chk_ps = _ps_single_quote(_caminho_deteccao_software(item))
             exato_ps = _ps_single_quote((items_state.get(item["id"]) or {}).get("filename", ""))
             linhas.append(f'        @("{sw_id_ps}", "{nome_ps}", "{padrao_ps}", \'{reg_ps}\', \'{chk_ps}\', \'{exato_ps}\'){virgula}')
         linhas += [
@@ -1166,7 +1312,7 @@ def gerar_script_ps1(
     for item in itens_ord:
         if item["id"] in SEM_ATALHO_DESKTOP:
             continue
-        exe_chk = ATALHO_EXECUTAVEL_EXTRA.get(item["id"]) or CAMINHO_DETECCAO.get(item["id"], "")
+        exe_chk = ATALHO_EXECUTAVEL_EXTRA.get(item["id"]) or _caminho_deteccao_software(item)
         if exe_chk:
             atalhos_gui.append((item["nome"], exe_chk))
 
@@ -2309,6 +2455,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             padrao_arquivo = (data.get("padrao_arquivo") or "").strip()
             fase_ps1 = (data.get("fase_ps1") or "").strip()
             args_ps1 = (data.get("args_ps1") or "").strip()
+            check_registry = (data.get("check_registry") or "").strip()
+            check_path = (data.get("check_path") or "").strip()
             nota = (data.get("nota") or "").strip()
             auto_discover = data.get("auto_discover", True)
             descoberto = None
@@ -2328,10 +2476,15 @@ class RequestHandler(BaseHTTPRequestHandler):
                         fase_ps1 = melhor.get("fase_ps1", "silencioso")
                     if not args_ps1:
                         args_ps1 = melhor.get("args_ps1", "")
+                    if not check_registry:
+                        check_registry = melhor.get("check_registry", "")
                     if not nota:
                         nota = f"Detectado automaticamente via {melhor['origem']}" + (
                             f" ({melhor['publisher']})" if melhor.get("publisher") else ""
                         ) + "."
+
+            fase_final = fase_ps1 or "silencioso"
+            args_final = args_ps1 if args_ps1 else ("" if fase_final in ("portatil", "manual") else "AUTO")
 
             slug = re.sub(r"[^a-z0-9]+", "_", nome.lower()).strip("_") or f"sw_{int(time.time())}"
             with STATE.lock:
@@ -2351,19 +2504,62 @@ class RequestHandler(BaseHTTPRequestHandler):
                     "nome_preferido": "",
                     "filtro": "",
                     "nota": nota or "Adicionado via interface web.",
-                    "fase_ps1": fase_ps1 or "silencioso",
+                    "fase_ps1": fase_final,
                     "padrao_arquivo": padrao_arquivo or f"*{nome.split()[0]}*.exe",
-                    "args_ps1": args_ps1 if args_ps1 or fase_ps1 == "portatil" else "/S",
+                    "args_ps1": args_final,
                     "ordem": 99,
                 }
+                if check_registry:
+                    novo["check_registry"] = check_registry
+                if check_path:
+                    novo["check_path"] = check_path
                 STATE.catalogo.append(novo)
                 salvar_catalogo(STATE.catalogo)
                 STATE.items[slug] = STATE._default_item_state(novo)
             STATE.log(
                 f"Software '{nome}' adicionado ao catálogo"
-                + (f" (fonte: {winget_id or url_fallback})." if (winget_id or url_fallback) else " (manual).")
+                + (f" (fonte: {winget_id or url_fallback} | args: {args_final or 'nenhum'})." if (winget_id or url_fallback) else " (manual).")
             )
             self._send_json({"ok": True, "item": novo, "descoberto": descoberto, "catalogo": STATE.catalogo})
+            return
+
+        if parsed.path == "/api/catalog/update":
+            data = self._read_json()
+            sw_id = (data.get("id") or "").strip()
+            if not sw_id:
+                self._send_json({"ok": False, "error": "ID do software não informado."}, HTTPStatus.BAD_REQUEST)
+                return
+            alvo = None
+            with STATE.lock:
+                for sw in STATE.catalogo:
+                    if sw["id"] == sw_id:
+                        if (data.get("nome") or "").strip():
+                            sw["nome"] = data["nome"].strip()
+                        sw["winget_id"] = (data.get("winget_id") or "").strip()
+                        sw["url_fallback"] = (data.get("url_fallback") or "").strip()
+                        sw["fase_ps1"] = (data.get("fase_ps1") or sw.get("fase_ps1") or "silencioso").strip()
+                        sw["padrao_arquivo"] = (data.get("padrao_arquivo") or sw.get("padrao_arquivo") or "").strip()
+                        args_in = (data.get("args_ps1") or "").strip()
+                        sw["args_ps1"] = args_in if args_in else ("" if sw["fase_ps1"] in ("portatil", "manual") else "AUTO")
+                        sw["nota"] = (data.get("nota") or "").strip()
+                        chk_reg = (data.get("check_registry") or "").strip()
+                        chk_path = (data.get("check_path") or "").strip()
+                        if chk_reg:
+                            sw["check_registry"] = chk_reg
+                        else:
+                            sw.pop("check_registry", None)
+                        if chk_path:
+                            sw["check_path"] = chk_path
+                        else:
+                            sw.pop("check_path", None)
+                        alvo = sw
+                        break
+                if not alvo:
+                    self._send_json({"ok": False, "error": "Software não encontrado no catálogo."}, HTTPStatus.NOT_FOUND)
+                    return
+                salvar_catalogo(STATE.catalogo)
+            STATE.log(f"[{alvo['nome']}] Configurações atualizadas no catálogo (fase: {alvo['fase_ps1']}, args: {alvo['args_ps1'] or 'nenhum'}).")
+            self._send_json({"ok": True, "item": alvo, "catalogo": STATE.catalogo})
             return
 
         if parsed.path == "/api/catalog/set-url":

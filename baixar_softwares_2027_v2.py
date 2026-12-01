@@ -177,6 +177,8 @@ def parse_winget_installer_yaml(yaml_text: str) -> list[dict]:
     current = None
     in_installers = False
     item_indent = None
+    root_sub = ""
+    item_sub = ""
 
     for raw_line in yaml_text.splitlines():
         line = raw_line.rstrip()
@@ -186,6 +188,8 @@ def parse_winget_installer_yaml(yaml_text: str) -> list[dict]:
         indent = len(line) - len(stripped)
 
         if indent == 0 and not stripped.startswith("- "):
+            root_sub = ""
+            item_sub = ""
             if stripped.startswith("Installers:"):
                 in_installers = True
                 item_indent = None
@@ -193,26 +197,66 @@ def parse_winget_installer_yaml(yaml_text: str) -> list[dict]:
             in_installers = False
             if ":" in stripped:
                 k, v = stripped.split(":", 1)
-                defaults[k.strip()] = v.strip().strip("'\"")
+                key = k.strip()
+                val = v.strip().strip("'\"")
+                if not val and key in ("InstallerSwitches", "AppsAndFeaturesEntries"):
+                    root_sub = key
+                elif val:
+                    defaults[key] = val
             continue
 
         if not in_installers:
+            if root_sub == "InstallerSwitches" and ":" in stripped:
+                k, v = stripped.split(":", 1)
+                key = k.strip()
+                val = v.strip().strip("'\"")
+                if key in ("Silent", "SilentWithProgress") and val:
+                    defaults[key] = val
+            elif root_sub == "AppsAndFeaturesEntries" and ":" in stripped:
+                rest = stripped[2:].strip() if stripped.startswith("- ") else stripped
+                if ":" in rest:
+                    k, v = rest.split(":", 1)
+                    if k.strip() == "DisplayName":
+                        val = v.strip().strip("'\"")
+                        if val and "DisplayName" not in defaults:
+                            defaults["DisplayName"] = val
             continue
 
         if stripped.startswith("- ") and (item_indent is None or indent == item_indent):
             item_indent = indent
+            item_sub = ""
             if current:
                 installers.append(current)
             current = dict(defaults)
             rest = stripped[2:].strip()
             if ":" in rest:
                 k, v = rest.split(":", 1)
-                current[k.strip()] = v.strip().strip("'\"")
-        elif current is not None and item_indent is not None and indent == item_indent + 2 and ":" in stripped:
-            k, v = stripped.split(":", 1)
-            val = v.strip().strip("'\"")
-            if val:
-                current[k.strip()] = val
+                key = k.strip()
+                val = v.strip().strip("'\"")
+                if not val and key in ("InstallerSwitches", "AppsAndFeaturesEntries"):
+                    item_sub = key
+                elif val:
+                    current[key] = val
+        elif current is not None and item_indent is not None:
+            if indent == item_indent + 2 and ":" in stripped:
+                item_sub = ""
+                k, v = stripped.split(":", 1)
+                key = k.strip()
+                val = v.strip().strip("'\"")
+                if not val and key in ("InstallerSwitches", "AppsAndFeaturesEntries"):
+                    item_sub = key
+                elif val:
+                    current[key] = val
+            elif indent > item_indent + 2 and item_sub and ":" in stripped:
+                rest = stripped[2:].strip() if stripped.startswith("- ") else stripped
+                if ":" in rest:
+                    k, v = rest.split(":", 1)
+                    key = k.strip()
+                    val = v.strip().strip("'\"")
+                    if item_sub == "InstallerSwitches" and key in ("Silent", "SilentWithProgress") and val:
+                        current[key] = val
+                    elif item_sub == "AppsAndFeaturesEntries" and key == "DisplayName" and val:
+                        current["DisplayName"] = val
 
     if current:
         installers.append(current)
@@ -250,9 +294,10 @@ def resolver_flutter_json(url: str) -> tuple[str, str, str]:
     return download_url, rel.get("sha256", "").lower(), rel.get("version", "stable")
 
 
-def resolver_winget(winget_id: str, versao_filtro: str = "") -> tuple[str, str, str]:
+def resolver_winget_detalhado(winget_id: str, versao_filtro: str = "") -> dict:
     """
-    Consulta microsoft/winget-pkgs e retorna (url_instalador, sha256, versao_encontrada).
+    Consulta microsoft/winget-pkgs e retorna metadados completos do melhor instalador x64:
+    url, sha256, version, installer_type, scope, silent_switch, display_name.
     """
     parts = winget_id.split(".")
     first_char = parts[0][0].lower()
@@ -312,14 +357,32 @@ def resolver_winget(winget_id: str, versao_filtro: str = "") -> tuple[str, str, 
             score += 3
         elif itype in ("msix", "appx"):
             score -= 15
-        candidatos.append((score, url, entry.get("InstallerSha256", "")))
+        candidatos.append((score, entry))
 
     if not candidatos:
         raise RuntimeError(f"Nenhum instalador x64 encontrado no manifesto {winget_id} {versao}")
 
     candidatos.sort(key=lambda x: -x[0])
-    _, best_url, best_sha = candidatos[0]
-    return best_url, best_sha.lower(), versao
+    _, best = candidatos[0]
+    silent = (best.get("Silent") or best.get("SilentWithProgress") or "").strip()
+    return {
+        "url": best["InstallerUrl"],
+        "sha256": (best.get("InstallerSha256") or "").lower(),
+        "version": versao,
+        "installer_type": (best.get("InstallerType") or "").lower(),
+        "nested_type": (best.get("NestedInstallerType") or "").lower(),
+        "scope": (best.get("Scope") or "").lower(),
+        "silent_switch": silent,
+        "display_name": (best.get("DisplayName") or "").strip(),
+    }
+
+
+def resolver_winget(winget_id: str, versao_filtro: str = "") -> tuple[str, str, str]:
+    """
+    Consulta microsoft/winget-pkgs e retorna (url_instalador, sha256, versao_encontrada).
+    """
+    info = resolver_winget_detalhado(winget_id, versao_filtro=versao_filtro)
+    return info["url"], info["sha256"], info["version"]
 
 
 def parece_arquivo(headers, url: str) -> bool:
