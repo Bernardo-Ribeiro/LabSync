@@ -188,6 +188,253 @@ def _resolver_ou_criar_maquina_report(
     return maq
 
 
+def _normalizar_nome_sw(texto: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", (texto or "").lower())
+
+
+def _mapear_software_por_nome(nome: str, catalogo: list[dict]) -> dict | None:
+    if not nome:
+        return None
+    nome_l = nome.strip().lower()
+    for sw in catalogo:
+        if sw.get("nome", "").strip().lower() == nome_l or sw.get("id", "").strip().lower() == nome_l:
+            return sw
+    alvo_norm = _normalizar_nome_sw(nome)
+    if not alvo_norm:
+        return None
+    for sw in catalogo:
+        if _normalizar_nome_sw(sw.get("nome", "")) == alvo_norm or _normalizar_nome_sw(sw.get("id", "")) == alvo_norm:
+            return sw
+    for sw in catalogo:
+        for al in sw.get("aliases") or []:
+            if _normalizar_nome_sw(al) == alvo_norm:
+                return sw
+    return None
+
+
+def parsear_log_instalacao(texto: str, catalogo: list[dict]) -> dict:
+    """Extrai dados da máquina e status por software de um arquivo .log gerado pelo instalador."""
+    hostname = ""
+    machine_name = ""
+    manufacturer = ""
+    hardware_model = ""
+    started_at = ""
+    generated_at = ""
+    duration = ""
+    status_final = ""
+
+    itens_por_nome: dict[str, dict] = {}
+    ordem_nomes: list[str] = []
+    em_fase4 = False
+    em_resumo = False
+
+    def registrar(nome_sw: str, status: str, motivo: str = "", exit_code: int = 0) -> None:
+        sw = _mapear_software_por_nome(nome_sw, catalogo)
+        sw_id = sw["id"] if sw else ""
+        chave = sw_id or nome_sw.strip().lower()
+        if chave not in itens_por_nome:
+            ordem_nomes.append(chave)
+        itens_por_nome[chave] = {
+            "software_id": sw_id,
+            "nome": sw["nome"] if sw else nome_sw.strip(),
+            "status": status,
+            "motivo": motivo.strip(),
+            "exit_code": exit_code,
+        }
+
+    for linha_bruta in texto.splitlines():
+        linha = linha_bruta.strip()
+        if not linha:
+            continue
+        m_ts = re.match(r"^\[(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2})\]\s*(.*)$", linha)
+        msg = m_ts.group(2).strip() if m_ts else linha
+
+        m_ini = re.search(r"INÍCIO DA INSTALAÇÃO\s*\(Máquina:\s*([^|]+)\|\s*Modelo:\s*([^)]+)\)", msg)
+        if m_ini:
+            hostname = m_ini.group(1).strip()
+            machine_name = m_ini.group(2).strip()
+            continue
+
+        m_hw = re.search(r"Hardware detectado:\s*Fabricante='([^']*)'\s*\|\s*Modelo='([^']*)'", msg)
+        if m_hw:
+            manufacturer = m_hw.group(1).strip()
+            hardware_model = m_hw.group(2).strip()
+            continue
+
+        if "=== FASE 4:" in msg:
+            em_fase4 = True
+            continue
+        if msg.startswith("RESUMO DA EXECUÇÃO"):
+            em_resumo = True
+            em_fase4 = False
+            continue
+
+        if em_resumo:
+            if msg.startswith("Início:"):
+                started_at = msg.split(":", 1)[1].strip()
+            elif msg.startswith("Término:"):
+                resto = msg.split(":", 1)[1].strip()
+                m_dur = re.search(r"^(.*?)\s*\(Duração:\s*([^)]+)\)", resto)
+                if m_dur:
+                    generated_at = m_dur.group(1).strip()
+                    duration = m_dur.group(2).strip()
+                else:
+                    generated_at = resto
+            elif msg.startswith("Status final:"):
+                status_final = msg.split(":", 1)[1].strip()
+            continue
+
+        if em_fase4:
+            continue
+
+        m_sw = re.match(r"^\[([^\]]+)\]\s*(.+)$", msg)
+        if not m_sw:
+            continue
+        nome_sw = m_sw.group(1).strip()
+        acao = m_sw.group(2).strip()
+
+        if acao.startswith("Já instalado"):
+            registrar(nome_sw, "instalado", "Já instalado", 0)
+        elif acao.startswith("Concluído"):
+            m_cod = re.search(r"Código:\s*(-?\d+)", acao)
+            cod = int(m_cod.group(1)) if m_cod else 0
+            registrar(nome_sw, "instalado", "Instalado agora", cod)
+        elif acao.startswith("Extraído em ") or acao.startswith("Copiado para "):
+            registrar(nome_sw, "instalado", acao.rstrip("."), 0)
+        elif acao.startswith("Abrindo instalador manual"):
+            # Se o instalador manual fechar com código 0, scripts anteriores não imprimiam "Concluído";
+            # se falhar logo depois, a linha seguinte sobrescreve para "erro".
+            registrar(nome_sw, "instalado", "Instalador manual executado", 0)
+        elif "não encontrado" in acao.lower():
+            motivo_limpo = re.sub(r"\s*-\s*pulando\.?$", "", acao).strip()
+            registrar(nome_sw, "nao_instalado", motivo_limpo, -1)
+        elif acao.startswith("Finalizado com alerta/erro") or acao.startswith("Finalizado com código"):
+            m_cod = re.search(r"Código:\s*(-?\d+)|código\s+(-?\d+)", acao, re.IGNORECASE)
+            cod = int(next(g for g in m_cod.groups() if g is not None)) if m_cod else 1
+            registrar(nome_sw, "erro", f"Código de saída {cod}", cod)
+        elif acao.startswith("Erro ao "):
+            registrar(nome_sw, "erro", acao, 1)
+
+    return {
+        "machine_name": machine_name,
+        "manufacturer": manufacturer,
+        "hardware_model": hardware_model,
+        "hostname": hostname,
+        "started_at": started_at,
+        "generated_at": generated_at,
+        "duration": duration,
+        "status_final": status_final or "Importado de log",
+        "resultados": [itens_por_nome[k] for k in ordem_nomes],
+    }
+
+
+def aplicar_relatorio_maquina(
+    maquinas_data: dict,
+    catalogo: list[dict],
+    data: dict,
+    origem: str = "arquivo",
+    machine_id_override: str = "",
+) -> dict:
+    """Aplica um relatório (JSON ou log parseado) na matriz de Computadores e devolve resumo detalhado."""
+    mid = (machine_id_override or data.get("machine_id") or "").strip()
+    mname = (data.get("machine_name") or "").strip()
+    manufacturer = (data.get("manufacturer") or "").strip()
+    hardware_model = (data.get("hardware_model") or "").strip()
+    hostname = (data.get("hostname") or "").strip()
+    resultados = data.get("resultados") or []
+    if not mid and not mname and not hardware_model:
+        raise ValueError("Relatório sem identificação da máquina (machine_id, machine_name ou hardware_model).")
+
+    maq = _resolver_ou_criar_maquina_report(
+        maquinas_data, mid, mname, manufacturer, hardware_model, hostname
+    )
+    inst_m = maquinas_data["instalacoes"].setdefault(maq["id"], {})
+    cat_por_id = {sw["id"]: sw for sw in catalogo}
+    agora = time.strftime("%Y-%m-%d %H:%M:%S")
+
+    lista_instalados: list[dict] = []
+    lista_erros: list[dict] = []
+    lista_nao_instalados: list[dict] = []
+    nao_mapeados: list[dict] = []
+    qtd_ja_instalados = 0
+    qtd_instalados_agora = 0
+
+    for r in resultados:
+        if not isinstance(r, dict):
+            continue
+        sw_id = (r.get("software_id") or "").strip()
+        nome_raw = (r.get("nome") or r.get("name") or sw_id).strip()
+        if not sw_id or sw_id not in cat_por_id:
+            sw_match = _mapear_software_por_nome(nome_raw or sw_id, catalogo)
+            if sw_match:
+                sw_id = sw_match["id"]
+                nome_sw = sw_match["nome"]
+            else:
+                nao_mapeados.append({"nome": nome_raw or sw_id, "status": r.get("status", ""), "motivo": r.get("motivo", "")})
+                continue
+        else:
+            nome_sw = cat_por_id[sw_id]["nome"]
+
+        st = (r.get("status") or "erro").strip().lower()
+        motivo = (r.get("motivo") or r.get("error") or "").strip()
+        exit_code = r.get("exit_code", 0)
+
+        # Compatibilidade com logs/JSONs antigos onde "não encontrado" (exit_code -1) vinha como "erro"
+        if st == "erro" and (exit_code == -1 or "não encontrado" in motivo.lower()):
+            st = "nao_instalado"
+        if st not in ("instalado", "erro", "nao_instalado", "pendente"):
+            st = "erro"
+
+        reg = {
+            "status": st,
+            "motivo": motivo,
+            "exit_code": exit_code,
+            "hostname": hostname,
+            "atualizado_em": agora,
+            "origem": origem,
+        }
+        inst_m[sw_id] = reg
+
+        resumo_item = {
+            "software_id": sw_id,
+            "nome": nome_sw,
+            "status": st,
+            "motivo": motivo,
+            "exit_code": exit_code,
+        }
+        if st == "instalado":
+            lista_instalados.append(resumo_item)
+            if motivo.lower() == "já instalado":
+                qtd_ja_instalados += 1
+            else:
+                qtd_instalados_agora += 1
+        elif st == "erro":
+            lista_erros.append(resumo_item)
+        else:
+            lista_nao_instalados.append(resumo_item)
+
+    return {
+        "ok": True,
+        "machine_id": maq["id"],
+        "maquina": maq,
+        "hostname": hostname,
+        "hardware": f"{manufacturer} {hardware_model}".strip() or mname,
+        "status_final": data.get("status_final") or "",
+        "started_at": data.get("started_at") or "",
+        "generated_at": data.get("generated_at") or agora,
+        "duration": data.get("duration") or "",
+        "instalados": len(lista_instalados),
+        "instalados_agora": qtd_instalados_agora,
+        "ja_instalados": qtd_ja_instalados,
+        "erros": len(lista_erros),
+        "nao_instalados": len(lista_nao_instalados),
+        "lista_instalados": lista_instalados,
+        "lista_erros": lista_erros,
+        "lista_nao_instalados": lista_nao_instalados,
+        "nao_mapeados": nao_mapeados,
+    }
+
+
 def _slug_maquina(nome: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", nome.lower()).strip("_") or f"pc_{int(time.time())}"
 
@@ -501,7 +748,10 @@ def gerar_script_ps1(
         "    $LogDir = $env:TEMP",
         "}",
         '$perfilLimpo = ($ModeloDetectado -replace "[^a-zA-Z0-9_-]", "_")',
-        '$LogFile = Join-Path $LogDir "instalacao_${perfilLimpo}_$($env:COMPUTERNAME)_$(Get-Date -Format \'yyyyMMdd_HHmmss\').log"',
+        '$TimestampRun = Get-Date -Format "yyyyMMdd_HHmmss"',
+        '$BaseNomeRelatorio = "instalacao_${perfilLimpo}_$($env:COMPUTERNAME)_${TimestampRun}"',
+        '$LogFile    = Join-Path $LogDir "${BaseNomeRelatorio}.log"',
+        '$ReportFile = Join-Path $LogDir "${BaseNomeRelatorio}.json"',
         "",
         "function Add-Relatorio {",
         '    param([string]$SoftwareId, [string]$Nome, [string]$Status, [string]$Motivo = "", [int]$ExitCode = 0)',
@@ -732,7 +982,7 @@ def gerar_script_ps1(
         "    if (-not $arquivo) {",
         '        $ref = if ($ArquivoExato) { "$ArquivoExato / $PadraoArquivo" } else { $PadraoArquivo }',
         '        Write-Log "[$Nome] Não encontrado ($ref) - pulando." "Yellow"',
-        '        Add-Relatorio -SoftwareId $SoftwareId -Nome $Nome -Status "erro" -Motivo "Instalador não encontrado na pasta ($ref)" -ExitCode -1',
+        '        Add-Relatorio -SoftwareId $SoftwareId -Nome $Nome -Status "nao_instalado" -Motivo "Instalador não encontrado na pasta ($ref)" -ExitCode -1',
         "        return",
         "    }",
         "",
@@ -776,6 +1026,7 @@ def gerar_script_ps1(
         'Write-Log "Hardware detectado: Fabricante=\'$FabricanteHW\' | Modelo=\'$ModeloHW\'" "Cyan"',
         'Write-Log "Programas detectados no Registro do Windows: $($ProgramasInstalados.Count)" "Cyan"',
         'Write-Log "Arquivo de log: $LogFile" "Cyan"',
+        'Write-Log "Arquivo de relatório (.json): $ReportFile" "Cyan"',
         "",
         "try {",
         "    if (-not (Test-Path -LiteralPath $PastaInstaladores)) {",
@@ -833,7 +1084,7 @@ def gerar_script_ps1(
             linhas.append("        }")
             linhas.append("    } else {")
             linhas.append(f'        Write-Log "[{nome_ps}] Não encontrado ({padrao}) - pulando." "Yellow"')
-            linhas.append(f'        Add-Relatorio -SoftwareId "{sw_id_ps}" -Nome "{nome_ps}" -Status "erro" -Motivo "Instalador não encontrado ({padrao})" -ExitCode -1')
+            linhas.append(f'        Add-Relatorio -SoftwareId "{sw_id_ps}" -Nome "{nome_ps}" -Status "nao_instalado" -Motivo "Instalador não encontrado ({padrao})" -ExitCode -1')
             linhas.append("    }")
             linhas.append("}")
 
@@ -891,6 +1142,7 @@ def gerar_script_ps1(
             "                $proc = Start-Process -FilePath $manLocal -PassThru",
             '                Wait-ProcessoAnimado -Proc $proc -Label "[$($m[1])] Aguardando instalador"',
             "                if ($proc.ExitCode -in 0, 3010) {",
+            '                    Write-Log "[$($m[1])] Concluído (Código: $($proc.ExitCode))." "Gray"',
             '                    Add-Relatorio -SoftwareId $m[0] -Nome $m[1] -Status "instalado" -ExitCode $proc.ExitCode',
             "                } else {",
             '                    Write-Log "[$($m[1])] Finalizado com código $($proc.ExitCode)." "Red"',
@@ -904,7 +1156,7 @@ def gerar_script_ps1(
             "            }",
             "        } else {",
             '            Write-Log "[$($m[1])] Instalador manual não encontrado ($($m[2])) - pulando." "Yellow"',
-            '            Add-Relatorio -SoftwareId $m[0] -Nome $m[1] -Status "erro" -Motivo "Instalador manual não encontrado ($($m[2]))" -ExitCode -1',
+            '            Add-Relatorio -SoftwareId $m[0] -Nome $m[1] -Status "nao_instalado" -Motivo "Instalador manual não encontrado ($($m[2]))" -ExitCode -1',
             "        }",
             "    }",
             "}",
@@ -951,9 +1203,10 @@ def gerar_script_ps1(
         "    $termino = Get-Date",
         "    $duracao = $termino - $InicioExecucao",
         '    $duracaoFmt = "{0:hh\\:mm\\:ss}" -f $duracao',
-        '    $qtdInstalados = @($script:RelatorioItens | Where-Object { $_.status -eq "instalado" -and $_.motivo -ne "Já instalado" }).Count',
-        '    $qtdPulados    = @($script:RelatorioItens | Where-Object { $_.status -eq "instalado" -and $_.motivo -eq "Já instalado" }).Count',
-        '    $listaErros    = @($script:RelatorioItens | Where-Object { $_.status -eq "erro" })',
+        '    $qtdInstalados     = @($script:RelatorioItens | Where-Object { $_.status -eq "instalado" -and $_.motivo -ne "Já instalado" }).Count',
+        '    $qtdPulados        = @($script:RelatorioItens | Where-Object { $_.status -eq "instalado" -and $_.motivo -eq "Já instalado" }).Count',
+        '    $listaErros        = @($script:RelatorioItens | Where-Object { $_.status -eq "erro" })',
+        '    $listaNaoInst      = @($script:RelatorioItens | Where-Object { $_.status -eq "nao_instalado" })',
         "",
         '    Write-Log "============================================================================" "Cyan"',
         '    Write-Log "RESUMO DA EXECUÇÃO" "Cyan"',
@@ -962,30 +1215,55 @@ def gerar_script_ps1(
         '    Write-Log "Término:          $($termino.ToString(\'yyyy-MM-dd HH:mm:ss\')) (Duração: $duracaoFmt)" "White"',
         '    Write-Log "Status final:     $($script:StatusFinal)" $(if ($script:StatusFinal -eq "Concluído normalmente") { "Green" } else { "Yellow" })',
         '    Write-Log "Último item:      $($script:ItemAtual)" "White"',
-        '    Write-Log "Instalados agora: $qtdInstalados | Já instalados (pulados): $qtdPulados | Erros/Alertas: $($listaErros.Count)" "White"',
+        '    Write-Log "Instalados agora: $qtdInstalados | Já instalados (pulados): $qtdPulados | Erros: $($listaErros.Count) | Não instalados: $($listaNaoInst.Count)" "White"',
         "    if ($listaErros.Count -gt 0) {",
-        '        Write-Log "--- ERROS E ALERTAS REGISTRADOS ---" "Red"',
+        '        Write-Log "--- ERROS REGISTRADOS ---" "Red"',
         "        foreach ($errItem in $listaErros) {",
         '            Write-Log "  - [$($errItem.nome)] $($errItem.motivo) (Código: $($errItem.exit_code))" "Red"',
         "        }",
         "    } else {",
-        '        Write-Log "Nenhum erro registrado até o encerramento." "Green"',
+        '        Write-Log "Nenhum erro de instalação registrado." "Green"',
+        "    }",
+        "    if ($listaNaoInst.Count -gt 0) {",
+        '        Write-Log "--- NÃO INSTALADOS (INSTALADOR NÃO ENCONTRADO) ---" "Yellow"',
+        "        foreach ($naoItem in $listaNaoInst) {",
+        '            Write-Log "  - [$($naoItem.nome)] $($naoItem.motivo)" "Yellow"',
+        "        }",
+        "    }",
+        "",
+        "    $payloadObj = [ordered]@{",
+        "        schema_version = 1",
+        "        generated_at   = $termino.ToString('yyyy-MM-dd HH:mm:ss')",
+        "        started_at     = $InicioExecucao.ToString('yyyy-MM-dd HH:mm:ss')",
+        "        duration       = $duracaoFmt",
+        "        machine_name   = $ModeloDetectado",
+        "        manufacturer   = $FabricanteHW",
+        "        hardware_model = $ModeloHW",
+        "        hostname       = $env:COMPUTERNAME",
+        "        status_final   = $script:StatusFinal",
+        "        log_file       = $LogFile",
+        "        resumo         = [ordered]@{",
+        "            instalados_agora = $qtdInstalados",
+        "            ja_instalados    = $qtdPulados",
+        "            erros            = $listaErros.Count",
+        "            nao_instalados   = $listaNaoInst.Count",
+        "        }",
+        "        resultados     = @($script:RelatorioItens)",
+        "    }",
+        "    $payloadJson = $payloadObj | ConvertTo-Json -Depth 6",
+        "    try {",
+        "        [System.IO.File]::WriteAllText($ReportFile, $payloadJson, (New-Object System.Text.UTF8Encoding($false)))",
+        '        Write-Log "Relatório para importação salvo em: $ReportFile" "Cyan"',
+        "    } catch {",
+        '        Write-Log "Aviso: não foi possível salvar JSON de importação: $_" "Yellow"',
         "    }",
         '    Write-Log "Log salvo em: $LogFile" "Cyan"',
         '    Write-Log "============================================================================" "Cyan"',
         "",
         "    if ($ServidorUrl) {",
         "        try {",
-        "            $payload = @{",
-        "                machine_name   = $ModeloDetectado",
-        "                manufacturer   = $FabricanteHW",
-        "                hardware_model = $ModeloHW",
-        "                hostname       = $env:COMPUTERNAME",
-        "                status_final   = $script:StatusFinal",
-        "                resultados     = $script:RelatorioItens",
-        "            } | ConvertTo-Json -Depth 5",
         '            $endpoint = ($ServidorUrl.TrimEnd("/")) + "/api/machines/report"',
-        '            Invoke-RestMethod -Method Post -Uri $endpoint -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($payload)) -TimeoutSec 15 | Out-Null',
+        '            Invoke-RestMethod -Method Post -Uri $endpoint -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($payloadJson)) -TimeoutSec 15 | Out-Null',
         '            Write-Log "Relatório enviado ao servidor ($endpoint)." "Cyan"',
         "        } catch {",
         '            Write-Log "Aviso: não foi possível enviar relatório ao servidor: $_" "Yellow"',
@@ -2191,7 +2469,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             sw_id = (data.get("software_id") or "").strip()
             status = (data.get("status") or "pendente").strip().lower()
             motivo = (data.get("motivo") or "").strip()
-            if status not in ("instalado", "pendente", "erro"):
+            if status not in ("instalado", "pendente", "erro", "nao_instalado"):
                 self._send_json({"ok": False, "error": "Status inválido."}, HTTPStatus.BAD_REQUEST)
                 return
             with STATE.lock:
@@ -2245,60 +2523,83 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
             return
 
+        if parsed.path == "/api/machines/import-report":
+            filename = unquote(self.headers.get("X-Filename", "relatorio.json"))
+            machine_id_override = unquote(self.headers.get("X-Machine-Id", "")).strip()
+            conteudo = self._read_body()
+            if not conteudo:
+                self._send_json({"ok": False, "error": "Arquivo vazio."}, HTTPStatus.BAD_REQUEST)
+                return
+            try:
+                try:
+                    texto = conteudo.decode("utf-8-sig")
+                except UnicodeDecodeError:
+                    texto = conteudo.decode("latin-1")
+                texto_strip = texto.lstrip()
+                eh_json = filename.lower().endswith(".json") or texto_strip.startswith("{")
+                if eh_json:
+                    try:
+                        dados_rel = json.loads(texto)
+                    except json.JSONDecodeError as exc:
+                        raise ValueError(f"Arquivo JSON inválido: {exc}") from exc
+                    if not isinstance(dados_rel, dict) or "resultados" not in dados_rel:
+                        raise ValueError("JSON inválido: campo 'resultados' não encontrado.")
+                else:
+                    dados_rel = parsear_log_instalacao(texto, STATE.catalogo)
+                    if not dados_rel.get("resultados"):
+                        raise ValueError("Nenhum software reconhecido no arquivo de log enviado.")
+
+                with STATE.lock:
+                    resumo = aplicar_relatorio_maquina(
+                        STATE.maquinas_data,
+                        STATE.catalogo,
+                        dados_rel,
+                        origem=f"importação ({Path(filename).name})",
+                        machine_id_override=machine_id_override,
+                    )
+                    salvar_maquinas(STATE.maquinas_data)
+                    payload = {
+                        **resumo,
+                        "filename": filename,
+                        "maquinas": STATE.maquinas_data["maquinas"],
+                        "instalacoes": STATE.maquinas_data["instalacoes"],
+                    }
+                STATE.log(
+                    f"Relatório '{filename}' importado para '{resumo['maquina']['nome']}' "
+                    f"({resumo['hostname'] or 'sem hostname'}): {resumo['instalados']} instalado(s), "
+                    f"{resumo['erros']} erro(s), {resumo['nao_instalados']} não instalado(s)."
+                )
+                STATE.emit("machine_update", {"maquinas": payload["maquinas"], "instalacoes": payload["instalacoes"]})
+                self._send_json(payload)
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return
+
         if parsed.path == "/api/machines/report":
             # Endpoint para o script .ps1/.bat enviar relatório automático das instalações da máquina
             data = self._read_json()
-            mid = (data.get("machine_id") or "").strip()
-            mname = (data.get("machine_name") or "").strip()
-            manufacturer = (data.get("manufacturer") or "").strip()
-            hardware_model = (data.get("hardware_model") or "").strip()
-            hostname = (data.get("hostname") or "").strip()
-            resultados = data.get("resultados") or []
-            if not mid and not mname and not hardware_model:
-                self._send_json({"ok": False, "error": "Informe machine_id, machine_name ou hardware_model."}, HTTPStatus.BAD_REQUEST)
-                return
-
-            agora = time.strftime("%Y-%m-%d %H:%M:%S")
-            ok_count = 0
-            err_count = 0
-            with STATE.lock:
-                maq = _resolver_ou_criar_maquina_report(
-                    STATE.maquinas_data, mid, mname, manufacturer, hardware_model, hostname
-                )
-
-                inst_m = STATE.maquinas_data["instalacoes"].setdefault(maq["id"], {})
-                for r in resultados:
-                    sw_id = (r.get("software_id") or "").strip()
-                    if not sw_id:
-                        continue
-                    st = (r.get("status") or "erro").strip().lower()
-                    if st not in ("instalado", "erro", "pendente"):
-                        st = "erro"
-                    motivo = (r.get("motivo") or "").strip()
-                    if st == "instalado":
-                        ok_count += 1
-                    elif st == "erro":
-                        err_count += 1
-                    inst_m[sw_id] = {
-                        "status": st,
-                        "motivo": motivo,
-                        "exit_code": r.get("exit_code", 0),
-                        "hostname": hostname,
-                        "atualizado_em": agora,
-                        "origem": "script",
+            try:
+                with STATE.lock:
+                    resumo = aplicar_relatorio_maquina(
+                        STATE.maquinas_data,
+                        STATE.catalogo,
+                        data,
+                        origem="script",
+                    )
+                    salvar_maquinas(STATE.maquinas_data)
+                    payload = {
+                        **resumo,
+                        "maquinas": STATE.maquinas_data["maquinas"],
+                        "instalacoes": STATE.maquinas_data["instalacoes"],
                     }
-                salvar_maquinas(STATE.maquinas_data)
-                payload = {
-                    "ok": True,
-                    "machine_id": maq["id"],
-                    "instalados": ok_count,
-                    "erros": err_count,
-                    "maquinas": STATE.maquinas_data["maquinas"],
-                    "instalacoes": STATE.maquinas_data["instalacoes"],
-                }
-            STATE.log(f"Relatório recebido de '{maq['nome']}' ({hostname or 'sem hostname'}): {ok_count} instalado(s), {err_count} erro(s).")
-            STATE.emit("machine_update", {"maquinas": payload["maquinas"], "instalacoes": payload["instalacoes"]})
-            self._send_json(payload)
+                STATE.log(
+                    f"Relatório recebido de '{resumo['maquina']['nome']}' ({resumo['hostname'] or 'sem hostname'}): "
+                    f"{resumo['instalados']} instalado(s), {resumo['erros']} erro(s), {resumo['nao_instalados']} não instalado(s)."
+                )
+                STATE.emit("machine_update", {"maquinas": payload["maquinas"], "instalacoes": payload["instalacoes"]})
+                self._send_json(payload)
+            except ValueError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
             return
 
         self.send_error(HTTPStatus.NOT_FOUND)

@@ -409,6 +409,36 @@
     .alert-ok { background: var(--green-bg); border-color: var(--green-border); color: var(--green); }
     .alert-warn { background: var(--amber-bg); border-color: var(--amber-border); color: var(--amber); }
 
+    .report-section { margin-top: 12px; }
+    .report-section-title {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text);
+      margin: 0 0 6px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .report-list {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      max-height: 170px;
+      overflow-y: auto;
+      background: var(--surface-subtle);
+    }
+    .report-item {
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.8rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 10px;
+    }
+    .report-item:last-child { border-bottom: none; }
+    .report-item strong { color: var(--text); font-weight: 500; }
+    .report-item .reason { color: var(--text-muted); font-size: 0.76rem; text-align: right; }
+
     dialog {
       background: var(--bg);
       color: var(--text);
@@ -729,11 +759,12 @@
 
     <!-- Tela Computadores -->
     <div id="view-maquinas" style="display:none;">
-      <div class="stats" style="grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));">
+      <div class="stats" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));">
         <div class="stat"><div class="label">Modelos cadastrados</div><div class="val" id="mq-st-modelos">0</div></div>
         <div class="stat"><div class="label">Softwares no catálogo</div><div class="val" id="mq-st-sw">0</div></div>
         <div class="stat"><div class="label">Instalações concluídas</div><div class="val" id="mq-st-ok">0</div></div>
         <div class="stat"><div class="label">Com erro</div><div class="val" id="mq-st-err" style="color:var(--red);">0</div></div>
+        <div class="stat"><div class="label">Não instalados</div><div class="val" id="mq-st-nao" style="color:var(--amber);">0</div></div>
       </div>
 
       <div class="card">
@@ -749,12 +780,15 @@
               <option value="faltantes">Faltam instalar</option>
               <option value="instalados">Instalados</option>
               <option value="erros">Com erro</option>
+              <option value="nao_instalados">Não instalados</option>
             </select>
             <select id="mq-filter-cat" onchange="renderMatrizMaquinas()">
               <option value="todas">Todas as categorias</option>
             </select>
           </div>
           <div class="row">
+            <input type="file" id="mq-report-input" accept=".json,.log,.txt" style="display:none;" />
+            <button onclick="document.getElementById('mq-report-input').click()" title="Importar relatório .json ou .log gerado na pasta de logs da máquina"><i class="fi fi-sr-upload"></i> Importar relatório</button>
             <input type="file" id="mq-sheet-input" accept=".ods,.xlsx,.csv,.tsv" style="display:none;" />
             <button onclick="document.getElementById('mq-sheet-input').click()"><i class="fi fi-sr-file-spreadsheet"></i> Importar planilha</button>
             <button class="btn-primary" onclick="abrirModalNovaMaquina()"><i class="fi fi-sr-plus"></i> Nova máquina</button>
@@ -768,7 +802,7 @@
           </table>
         </div>
         <div class="small" style="margin-top:10px;">
-          Marque os checkboxes manualmente ou envie relatórios automáticos pelo script Windows usando o endpoint <code>POST /api/machines/report</code> (parâmetro <code>-ServidorUrl</code> no <code>.ps1</code>). Clique no ícone de informação de qualquer célula para registrar/ver motivo de erro.
+          Importe o arquivo <code>.json</code> (ou <code>.log</code>) gerado na pasta de logs do Windows em <strong>Importar relatório</strong> para preencher automaticamente a máquina detectada com instalados, erros e não instalados, ou marque os checkboxes manualmente.
         </div>
       </div>
     </div><!-- /view-maquinas -->
@@ -895,8 +929,9 @@
       <div style="display:grid; gap:10px;">
         <select id="cell-status">
           <option value="instalado">Instalado</option>
-          <option value="pendente">Pendente (não instalado)</option>
+          <option value="nao_instalado">Não instalado (instalador ausente)</option>
           <option value="erro">Erro na instalação</option>
+          <option value="pendente">Pendente (limpar status)</option>
         </select>
         <input type="text" id="cell-motivo" placeholder="Motivo do erro ou observação (opcional)" />
         <div class="small" id="cell-meta"></div>
@@ -906,6 +941,40 @@
         <button type="submit" class="btn-primary"><i class="fi fi-sr-check"></i> Salvar</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Modal Resumo de Importação de Relatório -->
+  <dialog id="modal-import-report" style="max-width:680px;">
+    <h3><i class="fi fi-sr-document-signed"></i> Relatório importado</h3>
+    <div class="small" id="rep-meta" style="margin-bottom:12px;"></div>
+    <div class="stats" style="grid-template-columns: repeat(3, 1fr); margin-bottom:12px;">
+      <div class="stat"><div class="label">Instalados</div><div class="val" id="rep-st-ok" style="color:var(--green);">0</div></div>
+      <div class="stat"><div class="label">Erros</div><div class="val" id="rep-st-err" style="color:var(--red);">0</div></div>
+      <div class="stat"><div class="label">Não instalados</div><div class="val" id="rep-st-nao" style="color:var(--amber);">0</div></div>
+    </div>
+
+    <div class="report-section" id="rep-sec-err" style="display:none;">
+      <div class="report-section-title" style="color:var(--red);"><i class="fi fi-sr-exclamation"></i> Erros na instalação</div>
+      <div class="report-list" id="rep-list-err"></div>
+    </div>
+
+    <div class="report-section" id="rep-sec-nao" style="display:none;">
+      <div class="report-section-title" style="color:var(--amber);"><i class="fi fi-sr-ban"></i> Não instalados</div>
+      <div class="report-list" id="rep-list-nao"></div>
+    </div>
+
+    <details class="report-section" id="rep-sec-ok" style="display:none;">
+      <summary class="report-section-title" style="cursor:pointer; color:var(--green);"><i class="fi fi-sr-check"></i> Ver softwares instalados (<span id="rep-ok-count">0</span>)</summary>
+      <div class="report-list" id="rep-list-ok" style="margin-top:6px;"></div>
+    </details>
+
+    <div class="row" style="justify-content:space-between; margin-top:16px;">
+      <div class="row">
+        <button type="button" id="btn-rep-filter" onclick="filtrarMaquinaImportada()"><i class="fi fi-sr-filter"></i> Ver só esta máquina</button>
+        <button type="button" id="btn-rep-ps1" onclick="gerarPs1DaImportada()"><i class="fi fi-sr-terminal"></i> Gerar .bat/.ps1 dos faltantes</button>
+      </div>
+      <button type="button" class="btn-primary" onclick="document.getElementById('modal-import-report').close()">Fechar</button>
+    </div>
   </dialog>
 
   <div class="toast-stack" id="toast-stack"></div>
@@ -1831,17 +1900,21 @@
       // Estatísticas gerais
       let totalOk = 0;
       let totalErr = 0;
+      let totalNao = 0;
       MAQUINAS.forEach(m => {
         const inst = INSTALACOES[m.id] || {};
         Object.values(inst).forEach(r => {
           if (r.status === "instalado") totalOk++;
           else if (r.status === "erro") totalErr++;
+          else if (r.status === "nao_instalado") totalNao++;
         });
       });
       document.getElementById("mq-st-modelos").textContent = MAQUINAS.length;
       document.getElementById("mq-st-sw").textContent = CATALOGO.length;
       document.getElementById("mq-st-ok").textContent = totalOk;
       document.getElementById("mq-st-err").textContent = totalErr;
+      const stNaoEl = document.getElementById("mq-st-nao");
+      if (stNaoEl) stNaoEl.textContent = totalNao;
 
       // Cabeçalho com progresso por máquina
       thead.innerHTML = `
@@ -1851,13 +1924,14 @@
             const inst = INSTALACOES[m.id] || {};
             const qtdOk = CATALOGO.filter(sw => (inst[sw.id] || {}).status === "instalado").length;
             const qtdErr = CATALOGO.filter(sw => (inst[sw.id] || {}).status === "erro").length;
+            const qtdNao = CATALOGO.filter(sw => (inst[sw.id] || {}).status === "nao_instalado").length;
             const pct = CATALOGO.length ? Math.round((qtdOk / CATALOGO.length) * 100) : 0;
             return `
               <th class="col-machine">
                 <div style="font-weight:600; color:var(--text); font-size:0.8rem; margin-bottom:4px;">${escapeHtml(m.nome)}</div>
                 <div class="progress-bar" style="width:100%; height:5px; margin-bottom:4px;"><div class="progress-fill done" style="width:${pct}%"></div></div>
                 <div class="small tabular" style="margin-bottom:6px;">
-                  ${qtdOk}/${CATALOGO.length} (${pct}%)${qtdErr ? ` &middot; <span style="color:var(--red);">${qtdErr} erro</span>` : ""}
+                  ${qtdOk}/${CATALOGO.length} (${pct}%)${qtdErr ? ` &middot; <span style="color:var(--red);">${qtdErr} erro</span>` : ""}${qtdNao ? ` &middot; <span style="color:var(--amber);">${qtdNao} aus.</span>` : ""}
                 </div>
                 <div class="row" style="justify-content:center; gap:4px;">
                   <button class="btn-sm" onclick="gerarPs1FaltantesMaquina('${m.id}')" title="Gerar .bat/.ps1 apenas dos softwares faltantes neste modelo"><i class="fi fi-sr-terminal"></i></button>
@@ -1878,6 +1952,7 @@
           if (fSt === "instalados" && !statuses.some(s => s === "instalado")) return false;
           if (fSt === "faltantes" && !statuses.some(s => s !== "instalado")) return false;
           if (fSt === "erros" && !statuses.some(s => s === "erro")) return false;
+          if (fSt === "nao_instalados" && !statuses.some(s => s === "nao_instalado")) return false;
         }
         return true;
       });
@@ -1901,17 +1976,21 @@
             const reg = (INSTALACOES[m.id] || {})[sw.id] || { status: "pendente", motivo: "" };
             const isOk = reg.status === "instalado";
             const isErr = reg.status === "erro";
+            const isNao = reg.status === "nao_instalado";
             const tip = reg.motivo
               ? `${reg.motivo}${reg.atualizado_em ? " (" + reg.atualizado_em + ")" : ""}`
               : (reg.atualizado_em ? `Atualizado em ${reg.atualizado_em}` : "Clique no ícone para detalhes ou registrar erro");
+            let badgeHtml = `<button type="button" class="cell-note-btn" onclick="abrirModalCelula('${m.id}','${sw.id}')" title="Detalhes / registrar erro"><i class="fi fi-sr-info"></i></button>`;
+            if (isErr) {
+              badgeHtml = `<button type="button" class="badge b-falha" style="cursor:pointer;" onclick="abrirModalCelula('${m.id}','${sw.id}')"><i class="fi fi-sr-exclamation"></i> Erro</button>`;
+            } else if (isNao) {
+              badgeHtml = `<button type="button" class="badge b-manual" style="cursor:pointer;" onclick="abrirModalCelula('${m.id}','${sw.id}')"><i class="fi fi-sr-ban"></i> Não inst.</button>`;
+            }
             return `
               <td class="col-cell">
                 <div class="cell-ctrl" title="${escapeHtml(tip)}">
                   <input type="checkbox" ${isOk ? "checked" : ""} onchange="toggleMaquinaSoftware('${m.id}', '${sw.id}', this.checked)" />
-                  ${isErr
-                    ? `<button type="button" class="badge b-falha" style="cursor:pointer;" onclick="abrirModalCelula('${m.id}','${sw.id}')"><i class="fi fi-sr-exclamation"></i> Erro</button>`
-                    : `<button type="button" class="cell-note-btn" onclick="abrirModalCelula('${m.id}','${sw.id}')" title="Detalhes / registrar erro"><i class="fi fi-sr-info"></i></button>`
-                  }
+                  ${badgeHtml}
                 </div>
               </td>
             `;
@@ -2048,6 +2127,101 @@
       gerarPs1(false);
       toast(`Script gerado com ${faltantes.length} faltante(s) para ${m.nome}`, "fi-sr-terminal");
     }
+
+    let ULTIMA_MAQUINA_IMPORTADA = "";
+
+    function abrirModalRelatorioImportado(data) {
+      ULTIMA_MAQUINA_IMPORTADA = data.machine_id || "";
+      const partes = [];
+      if (data.maquina && data.maquina.nome) partes.push(`Modelo: ${data.maquina.nome}`);
+      if (data.hostname) partes.push(`Máquina: ${data.hostname}`);
+      if (data.hardware) partes.push(`Hardware: ${data.hardware}`);
+      if (data.duration) partes.push(`Duração: ${data.duration}`);
+      if (data.status_final) partes.push(`Status: ${data.status_final}`);
+      document.getElementById("rep-meta").textContent = partes.join(" | ");
+
+      document.getElementById("rep-st-ok").textContent = data.instalados || 0;
+      document.getElementById("rep-st-err").textContent = data.erros || 0;
+      document.getElementById("rep-st-nao").textContent = data.nao_instalados || 0;
+
+      const erros = data.lista_erros || [];
+      const secErr = document.getElementById("rep-sec-err");
+      secErr.style.display = erros.length ? "block" : "none";
+      document.getElementById("rep-list-err").innerHTML = erros.map(item => `
+        <div class="report-item">
+          <strong>${escapeHtml(item.nome)}</strong>
+          <span class="reason">${escapeHtml(item.motivo || "Erro")}${item.exit_code !== undefined && item.exit_code !== 0 ? ` (Código: ${escapeHtml(item.exit_code)})` : ""}</span>
+        </div>
+      `).join("");
+
+      const nao = data.lista_nao_instalados || [];
+      const secNao = document.getElementById("rep-sec-nao");
+      secNao.style.display = nao.length ? "block" : "none";
+      document.getElementById("rep-list-nao").innerHTML = nao.map(item => `
+        <div class="report-item">
+          <strong>${escapeHtml(item.nome)}</strong>
+          <span class="reason">${escapeHtml(item.motivo || "Instalador não encontrado")}</span>
+        </div>
+      `).join("");
+
+      const oks = data.lista_instalados || [];
+      const secOk = document.getElementById("rep-sec-ok");
+      secOk.style.display = oks.length ? "block" : "none";
+      secOk.open = false;
+      document.getElementById("rep-ok-count").textContent = oks.length;
+      document.getElementById("rep-list-ok").innerHTML = oks.map(item => `
+        <div class="report-item">
+          <strong>${escapeHtml(item.nome)}</strong>
+          <span class="reason">${escapeHtml(item.motivo || "Instalado")}</span>
+        </div>
+      `).join("");
+
+      document.getElementById("btn-rep-ps1").style.display = (erros.length + nao.length) > 0 ? "inline-flex" : "none";
+      document.getElementById("modal-import-report").showModal();
+    }
+
+    function filtrarMaquinaImportada() {
+      if (ULTIMA_MAQUINA_IMPORTADA) {
+        const sel = document.getElementById("mq-filter-machine");
+        if (sel) sel.value = ULTIMA_MAQUINA_IMPORTADA;
+        renderMatrizMaquinas();
+      }
+      document.getElementById("modal-import-report").close();
+    }
+
+    function gerarPs1DaImportada() {
+      document.getElementById("modal-import-report").close();
+      if (ULTIMA_MAQUINA_IMPORTADA) {
+        gerarPs1FaltantesMaquina(ULTIMA_MAQUINA_IMPORTADA);
+      }
+    }
+
+    document.getElementById("mq-report-input").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const resp = await fetch("/api/machines/import-report", {
+          method: "POST",
+          headers: { "X-Filename": encodeURIComponent(file.name) },
+          body: file,
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          toast(data.error || "Erro ao importar relatório", "fi-sr-exclamation");
+          return;
+        }
+        MAQUINAS = data.maquinas;
+        INSTALACOES = data.instalacoes;
+        popularFiltroMaquinas();
+        renderMatrizMaquinas();
+        abrirModalRelatorioImportado(data);
+        toast(`Relatório importado em ${data.maquina.nome}`);
+      } catch (err) {
+        toast("Falha ao enviar arquivo de relatório", "fi-sr-exclamation");
+      } finally {
+        e.target.value = "";
+      }
+    });
 
     document.getElementById("mq-sheet-input").addEventListener("change", async (e) => {
       const file = e.target.files[0];
