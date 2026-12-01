@@ -27,12 +27,12 @@
 
     <div id="view-downloads">
     <div class="stats">
-      <div class="stat"><div class="label">Selecionados</div><div class="val" id="st-sel">0</div></div>
-      <div class="stat"><div class="label">Na pasta</div><div class="val" id="st-ex">0</div></div>
-      <div class="stat"><div class="label">Baixados</div><div class="val" id="st-ok">0</div></div>
-      <div class="stat"><div class="label">Em andamento</div><div class="val" id="st-dl">0</div></div>
-      <div class="stat"><div class="label">Manuais</div><div class="val" id="st-man">0</div></div>
-      <div class="stat"><div class="label">Falhas</div><div class="val" id="st-err">0</div></div>
+      <button type="button" class="stat stat-filter" data-dl-filter="todos" onclick="toggleFiltroStatDownload('todos')" title="Mostrar todos os softwares do catálogo"><div class="label">Todos</div><div class="val" id="st-total">0</div></button>
+      <button type="button" class="stat stat-filter" data-dl-filter="existente" onclick="toggleFiltroStatDownload('existente')" title="Filtrar softwares já presentes na pasta"><div class="label">Na pasta</div><div class="val" id="st-ex">0</div></button>
+      <button type="button" class="stat stat-filter" data-dl-filter="ok" onclick="toggleFiltroStatDownload('ok')" title="Filtrar softwares baixados agora"><div class="label">Baixados</div><div class="val" id="st-ok">0</div></button>
+      <button type="button" class="stat stat-filter" data-dl-filter="andamento" onclick="toggleFiltroStatDownload('andamento')" title="Filtrar downloads em andamento"><div class="label">Em andamento</div><div class="val" id="st-dl">0</div></button>
+      <button type="button" class="stat stat-filter" data-dl-filter="manual" onclick="toggleFiltroStatDownload('manual')" title="Filtrar softwares manuais"><div class="label">Manuais</div><div class="val" id="st-man">0</div></button>
+      <button type="button" class="stat stat-filter" data-dl-filter="falha" onclick="toggleFiltroStatDownload('falha')" title="Filtrar softwares com falha"><div class="label">Falhas</div><div class="val" id="st-err">0</div></button>
     </div>
 
     <div class="grid-2">
@@ -100,6 +100,7 @@
             <option value="faltantes">Faltantes</option>
             <option value="existente">Na pasta</option>
             <option value="ok">Baixados agora</option>
+            <option value="andamento">Em andamento</option>
             <option value="manual">Manuais</option>
             <option value="falha">Falhas</option>
           </select>
@@ -145,10 +146,10 @@
     <div id="view-maquinas" style="display:none;">
       <div class="stats" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));">
         <div class="stat"><div class="label">Modelos cadastrados</div><div class="val" id="mq-st-modelos">0</div></div>
-        <div class="stat"><div class="label">Softwares no catálogo</div><div class="val" id="mq-st-sw">0</div></div>
-        <div class="stat"><div class="label">Instalações concluídas</div><div class="val" id="mq-st-ok">0</div></div>
-        <div class="stat"><div class="label">Com erro</div><div class="val" id="mq-st-err" style="color:var(--red);">0</div></div>
-        <div class="stat"><div class="label">Não instalados</div><div class="val" id="mq-st-nao" style="color:var(--amber);">0</div></div>
+        <button type="button" class="stat stat-filter" data-mq-filter="todos" onclick="toggleFiltroStatMaquina('todos')" title="Mostrar todos os softwares"><div class="label">Softwares no catálogo</div><div class="val" id="mq-st-sw">0</div></button>
+        <button type="button" class="stat stat-filter" data-mq-filter="instalados" onclick="toggleFiltroStatMaquina('instalados')" title="Filtrar softwares instalados"><div class="label">Instalações concluídas</div><div class="val" id="mq-st-ok">0</div></button>
+        <button type="button" class="stat stat-filter" data-mq-filter="erros" onclick="toggleFiltroStatMaquina('erros')" title="Filtrar softwares com erro"><div class="label">Com erro</div><div class="val" id="mq-st-err" style="color:var(--red);">0</div></button>
+        <button type="button" class="stat stat-filter" data-mq-filter="nao_instalados" onclick="toggleFiltroStatMaquina('nao_instalados')" title="Filtrar softwares não instalados"><div class="label">Não instalados</div><div class="val" id="mq-st-nao" style="color:var(--amber);">0</div></button>
       </div>
 
       <div class="card" id="mq-card">

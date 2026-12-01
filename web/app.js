@@ -165,8 +165,41 @@ function filtrarLista() {
     if (fcat !== "todas" && sw.categoria !== fcat) return false;
     if (fst === "selecionados" && !SELECTED.has(sw.id)) return false;
     if (fst === "faltantes" && ["existente", "ok"].includes(st.status)) return false;
-    if (!["todos", "selecionados", "faltantes"].includes(fst) && st.status !== fst) return false;
+    if (fst === "andamento" && !["baixando", "resolvendo"].includes(st.status)) return false;
+    if (!["todos", "selecionados", "faltantes", "andamento"].includes(fst) && st.status !== fst) return false;
     return true;
+  });
+}
+
+function toggleFiltroStatDownload(filtro) {
+  const sel = document.getElementById("filter-status");
+  if (!sel) return;
+  sel.value = (filtro === "todos" || sel.value === filtro) ? "todos" : filtro;
+  renderTabela();
+}
+
+function sincronizarStatsDownload() {
+  const atual = document.getElementById("filter-status")?.value || "todos";
+  document.querySelectorAll("[data-dl-filter]").forEach(el => {
+    const ativo = el.dataset.dlFilter === atual;
+    el.classList.toggle("active", ativo);
+    el.setAttribute("aria-pressed", ativo ? "true" : "false");
+  });
+}
+
+function toggleFiltroStatMaquina(filtro) {
+  const sel = document.getElementById("mq-filter-status");
+  if (!sel) return;
+  sel.value = (filtro === "todos" || sel.value === filtro) ? "todos" : filtro;
+  renderMatrizMaquinas();
+}
+
+function sincronizarStatsMaquina() {
+  const atual = document.getElementById("mq-filter-status")?.value || "todos";
+  document.querySelectorAll("[data-mq-filter]").forEach(el => {
+    const ativo = el.dataset.mqFilter === atual && atual !== "todos";
+    el.classList.toggle("active", ativo);
+    el.setAttribute("aria-pressed", ativo ? "true" : "false");
   });
 }
 
@@ -207,6 +240,7 @@ function renderTabela() {
   }
   atualizarMasterCheckbox(lista);
   atualizarResumo();
+  sincronizarStatsDownload();
 }
 
 function criarLinhaHtml(sw) {
@@ -270,7 +304,7 @@ function atualizarResumo() {
     else if (s === "manual") man++;
     else if (s === "falha") err++;
   });
-  document.getElementById("st-sel").textContent = SELECTED.size;
+  document.getElementById("st-total").textContent = CATALOGO.length;
   document.getElementById("st-ex").textContent = ex;
   document.getElementById("st-ok").textContent = ok;
   document.getElementById("st-dl").textContent = dl;
@@ -1011,6 +1045,7 @@ function renderMatrizMaquinas() {
   document.getElementById("mq-st-err").textContent = totalErr;
   const stNaoEl = document.getElementById("mq-st-nao");
   if (stNaoEl) stNaoEl.textContent = totalNao;
+  sincronizarStatsMaquina();
 
   // Cabeçalho com progresso por máquina
   thead.innerHTML = `

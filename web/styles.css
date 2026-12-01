@@ -108,6 +108,31 @@ h1 {
   margin-top: 2px;
   color: var(--text);
 }
+.stat-filter {
+  display: block;
+  width: 100%;
+  height: auto;
+  text-align: left;
+  padding: 12px 14px;
+  cursor: pointer;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  transition: transform 140ms var(--ease-out), border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+}
+.stat-filter:active { transform: scale(0.98); }
+.stat-filter.active {
+  background: var(--bg);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.stat-filter.active .label { color: var(--text); }
+@media (hover: hover) and (pointer: fine) {
+  .stat-filter:hover:not(.active) {
+    border-color: var(--border-strong);
+    background: var(--surface-hover);
+  }
+}
 
 .grid-2 {
   display: grid;
