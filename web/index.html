@@ -17,6 +17,7 @@
         <div class="nav-tabs" role="tablist">
           <button class="nav-tab active" id="tab-downloads" onclick="trocarTela('downloads')"><i class="fi fi-sr-download"></i> Downloads e Scripts</button>
           <button class="nav-tab" id="tab-maquinas" onclick="trocarTela('maquinas')"><i class="fi fi-sr-computer"></i> Computadores</button>
+          <button class="nav-tab" id="tab-bancada" onclick="trocarTela('bancada')"><i class="fi fi-sr-laptop"></i> Bancada <span class="tab-pill" id="bancada-online-pill" style="display:none;">0</span></button>
         </div>
       </div>
       <div class="row">
@@ -200,6 +201,102 @@
         </div>
       </div>
     </div><!-- /view-maquinas -->
+
+    <!-- Tela Bancada (Instalação Remota na Bancada da TI) -->
+    <div id="view-bancada" style="display:none;">
+      <div class="alert alert-warn" id="wb-local-only-warn" style="display:none; margin-bottom:14px;">
+        <i class="fi fi-sr-exclamation"></i>
+        <span>O servidor está rodando apenas localmente (<code>127.0.0.1</code>). Para conectar um PC da bancada, reinicie o LabSync com <code>python3 app.py</code> (escuta na rede <code>0.0.0.0</code>).</span>
+      </div>
+
+      <div class="wb-manual-banner" id="wb-manual-banner" style="display:none;">
+        <div class="wb-manual-banner-left">
+          <i class="fi fi-sr-exclamation"></i>
+          <div>
+            <strong id="wb-manual-banner-title">Aguardando confirmação manual no PC da bancada</strong>
+            <div class="small" id="wb-manual-banner-sub" style="color:var(--amber);">Vá até o computador na bancada, conclua o instalador na tela e o LabSync continuará automaticamente.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header" style="flex-wrap:wrap;">
+          <div>
+            <span class="card-title"><i class="fi fi-sr-plug-connection"></i> Conectar computador da bancada</span>
+            <div class="small" style="margin-top:2px;">Pluge o PC no switch, conecte usando uma das opções abaixo e comande todas as instalações por aqui.</div>
+          </div>
+          <div class="row" style="gap:8px;">
+            <span class="badge b-pendente" id="wb-server-url-badge"><i class="fi fi-sr-globe"></i> <span id="wb-server-url-text">Carregando...</span></span>
+            <button class="btn-sm" id="wb-btn-smb-auth" onclick="abrirModalSmbAuth({type:'workbench_only'})" style="display:none;"><i class="fi fi-sr-key"></i> Autenticar TI no Samba</button>
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:0;">
+          <div class="wb-connect-box">
+            <div class="small" style="font-weight:600; color:var(--text); margin-bottom:6px;">Opção 1 — Comando rápido no PowerShell do PC da bancada</div>
+            <div class="row" style="gap:6px;">
+              <code class="wb-cmd-code" id="wb-oneliner">irm http://127.0.0.1:8765/bancada | iex</code>
+              <button class="btn-sm" onclick="copiarComandoBancada()"><i class="fi fi-sr-copy"></i> Copiar</button>
+            </div>
+            <div class="small" style="margin-top:6px;">Abra o PowerShell no Windows, cole e aperte Enter (ele pede permissão de Administrador sozinho).</div>
+          </div>
+
+          <div class="wb-connect-box">
+            <div class="small" style="font-weight:600; color:var(--text); margin-bottom:6px;">Opção 2 — Atalho de 1 clique (<code>Conectar_LabSync.bat</code>)</div>
+            <div class="row" style="gap:8px;">
+              <button class="btn-sm" onclick="baixarLauncherBancada()"><i class="fi fi-sr-download"></i> Baixar .bat</button>
+              <button class="btn-sm" onclick="salvarLauncherBancadaSmb()"><i class="fi fi-sr-disk"></i> Salvar .bat no Samba</button>
+            </div>
+            <div class="small" style="margin-top:6px;">Salve uma vez na pasta <code>Scripts</code> do Samba (ou num pendrive) e dê duplo clique no PC da bancada.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title"><i class="fi fi-sr-laptop"></i> Computadores conectados na bancada</span>
+          <button class="btn-sm" onclick="carregarBancada()"><i class="fi fi-sr-refresh"></i> Atualizar</button>
+        </div>
+        <div id="wb-sessions-list"></div>
+      </div>
+
+      <div class="card" id="wb-job-card" style="display:none; margin-bottom:0;">
+        <div class="card-header" style="flex-wrap:wrap;">
+          <div>
+            <span class="card-title"><i class="fi fi-sr-bolt"></i> <span id="wb-job-title">Instalação em andamento</span></span>
+            <div class="small" id="wb-job-meta" style="margin-top:2px;"></div>
+          </div>
+          <div class="row" style="gap:8px;">
+            <span class="badge" id="wb-job-status-badge">Em andamento</span>
+            <button class="btn-sm btn-danger" id="wb-btn-cancel-job" onclick="cancelarJobBancada()" style="display:none;"><i class="fi fi-sr-stop"></i> Cancelar</button>
+          </div>
+        </div>
+
+        <div class="wb-job-progress-wrap">
+          <div class="progress-bar" style="width:100%; height:8px;"><div class="progress-fill" id="wb-job-progress-fill" style="width:0%"></div></div>
+          <div class="small tabular" id="wb-job-progress-text" style="margin-top:6px;">0 / 0 concluídos</div>
+        </div>
+
+        <div class="table-wrap" style="margin-top:12px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Software</th>
+                <th>Fase</th>
+                <th>Status</th>
+                <th>Detalhes</th>
+              </tr>
+            </thead>
+            <tbody id="wb-job-tbody"></tbody>
+          </table>
+        </div>
+
+        <details style="margin-top:12px;" open>
+          <summary class="small" style="cursor:pointer; color:var(--text-secondary);">Log ao vivo da bancada</summary>
+          <div class="log-box" id="wb-job-log" style="margin-top:8px; max-height:200px;"></div>
+        </details>
+      </div>
+    </div><!-- /view-bancada -->
   </div>
 
   <!-- Modal Gerar PS1 -->
@@ -383,6 +480,43 @@
         <button type="button" id="btn-rep-ps1" onclick="gerarPs1DaImportada()"><i class="fi fi-sr-terminal"></i> Gerar .bat/.ps1 dos faltantes</button>
       </div>
       <button type="button" class="btn-primary" onclick="document.getElementById('modal-import-report').close()">Fechar</button>
+    </div>
+  </dialog>
+
+  <!-- Modal Escolher Softwares para Instalar na Bancada -->
+  <dialog id="modal-wb-install" style="max-width:700px;">
+    <h3><i class="fi fi-sr-laptop"></i> Instalar na bancada — <span id="wb-inst-pc-name"></span></h3>
+    <p class="small" id="wb-inst-pc-meta" style="margin:0 0 12px;"></p>
+
+    <div class="row" style="margin-bottom:10px; flex-wrap:wrap;">
+      <input type="text" id="wb-inst-search" style="flex:1; min-width:180px;" placeholder="Buscar software..." oninput="renderListaModalBancada()" />
+      <select id="wb-inst-filter" onchange="renderListaModalBancada()">
+        <option value="faltantes">Apenas faltantes neste PC</option>
+        <option value="todos">Todos do catálogo</option>
+        <option value="silenciosos">Apenas silenciosos e portáteis</option>
+        <option value="manuais">Apenas manuais (confirmar na tela)</option>
+      </select>
+      <button type="button" class="btn-sm" onclick="selecionarVisiveisModalBancada(true)">Marcar visíveis</button>
+      <button type="button" class="btn-sm" onclick="selecionarVisiveisModalBancada(false)">Limpar</button>
+    </div>
+
+    <div class="wb-sw-picker" id="wb-inst-list"></div>
+
+    <div class="row" style="margin-top:12px; gap:16px; flex-wrap:wrap;">
+      <label class="small" style="display:inline-flex; align-items:center; gap:6px; color:var(--text);">
+        <input type="checkbox" id="wb-inst-skip-manual" /> Pular instaladores manuais (Fase 3)
+      </label>
+      <label class="small" style="display:inline-flex; align-items:center; gap:6px; color:var(--text);">
+        <input type="checkbox" id="wb-inst-force" /> Forçar reinstalação mesmo se já instalado
+      </label>
+    </div>
+
+    <div class="row" style="justify-content:space-between; margin-top:14px;">
+      <span class="small" id="wb-inst-count">0 selecionados</span>
+      <div class="row">
+        <button type="button" onclick="document.getElementById('modal-wb-install').close()">Cancelar</button>
+        <button type="button" class="btn-primary" id="wb-btn-start-install" onclick="confirmarInstalacaoBancada()"><i class="fi fi-sr-play"></i> Iniciar instalação no PC</button>
+      </div>
     </div>
   </dialog>
 

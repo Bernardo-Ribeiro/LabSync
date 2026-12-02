@@ -15,7 +15,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from . import smb_client, software_discovery
 from .config import APP_CONFIG, MAX_UPLOAD_BYTES, OUTPUT_DIR, STATIC_DIR
@@ -29,7 +29,19 @@ from .inventory import (
 )
 from .script_generator import gerar_launcher_bat, gerar_script_ps1
 from .spreadsheet_parser import analisar_planilha
-from .state import STATE, escanear_destino, executar_lote_downloads
+from .state import (
+    STATE,
+    WORKBENCH,
+    encontrar_instalador_em_lista,
+    escanear_destino,
+    executar_lote_downloads,
+    listar_arquivos_locais,
+)
+from .workbench import (
+    detectar_ip_rede,
+    gerar_conectar_bancada_bat,
+    gerar_script_bancada_ps1,
+)
 
 logger = logging.getLogger("labsync.server")
 
@@ -63,6 +75,42 @@ class RequestHandler(BaseHTTPRequestHandler):
     def _read_json(self) -> dict:
         raw = self._read_body()
         return json.loads(raw.decode("utf-8")) if raw else {}
+
+    def _send_text(self, text: str, content_type: str = "text/plain; charset=utf-8", status: int = HTTPStatus.OK, download_name: str = "") -> None:
+        body = text.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        if download_name:
+            safe_name = download_name.replace('"', "").replace("\r", "").replace("\n", "")
+            self.send_header("Content-Disposition", f'attachment; filename="{safe_name}"')
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _server_base_url(self) -> str:
+        cfg_url = str(APP_CONFIG.get("server_url") or "").strip().rstrip("/")
+        if cfg_url:
+            return cfg_url
+        host_hdr = (self.headers.get("Host") or "").strip()
+        if host_hdr and not host_hdr.startswith(("127.0.0.1", "localhost", "[::1]")):
+            return f"http://{host_hdr}"
+        lan_ip = detectar_ip_rede()
+        return f"http://{lan_ip}:{STATE.server_port}"
+
+    def _workbench_snapshot_payload(self) -> dict[str, Any]:
+        snap = WORKBENCH.snapshot()
+        lan_ip = detectar_ip_rede()
+        is_exposed = STATE.server_host not in ("127.0.0.1", "localhost", "::1")
+        snap["server_url"] = self._server_base_url()
+        snap["lan_ip"] = lan_ip
+        snap["port"] = STATE.server_port
+        snap["server_host"] = STATE.server_host
+        snap["is_network_exposed"] = is_exposed
+        return snap
+
+    def _emit_workbench(self) -> None:
+        STATE.emit("workbench_update", self._workbench_snapshot_payload())
 
     STATIC_ROUTES: dict[str, tuple[str, str]] = {
         "/": ("index.html", "text/html; charset=utf-8"),
@@ -106,6 +154,88 @@ class RequestHandler(BaseHTTPRequestHandler):
                     "maquinas": STATE.maquinas_data.get("maquinas", []),
                     "instalacoes": STATE.maquinas_data.get("instalacoes", {}),
                 })
+            return
+
+        if parsed.path in ("/bancada", "/api/workbench/script.ps1"):
+            with STATE.lock:
+                catalogo_copy = list(STATE.catalogo)
+            ps1 = gerar_script_bancada_ps1(self._server_base_url(), catalogo_copy)
+            self._send_text(ps1, content_type="text/plain; charset=utf-8")
+            return
+
+        if parsed.path == "/api/workbench/launcher.bat":
+            bat = gerar_conectar_bancada_bat(self._server_base_url())
+            self._send_text(
+                bat,
+                content_type="application/octet-stream",
+                download_name="Conectar_LabSync.bat",
+            )
+            return
+
+        if parsed.path == "/api/workbench/state":
+            self._send_json(self._workbench_snapshot_payload())
+            return
+
+        if parsed.path == "/api/workbench/poll":
+            qs = parse_qs(parsed.query)
+            session_id = (qs.get("session_id") or [""])[0].strip()
+            token = (qs.get("token") or [""])[0].strip()
+            res = WORKBENCH.poll(session_id, token)
+            if not res:
+                self._send_json({"ok": False, "error": "Sessão inválida ou expirada."}, HTTPStatus.UNAUTHORIZED)
+                return
+            if res.get("command"):
+                self._emit_workbench()
+            self._send_json(res)
+            return
+
+        if parsed.path.startswith("/api/workbench/job-script/"):
+            job_id = unquote(parsed.path.removeprefix("/api/workbench/job-script/")).strip("/")
+            qs = parse_qs(parsed.query)
+            token = (qs.get("token") or [""])[0].strip()
+            script_txt = WORKBENCH.get_job_script(job_id, token)
+            if script_txt is None:
+                self._send_json({"ok": False, "error": "Job ou token inválido."}, HTTPStatus.UNAUTHORIZED)
+                return
+            self._send_text(script_txt, content_type="text/plain; charset=utf-8")
+            return
+
+        if parsed.path.startswith("/api/workbench/installer/"):
+            resto = parsed.path.removeprefix("/api/workbench/installer/").strip("/")
+            partes = resto.split("/", 1)
+            if len(partes) != 2:
+                self.send_error(HTTPStatus.BAD_REQUEST, "Caminho de instalador inválido.")
+                return
+            job_id, sw_id = unquote(partes[0]), unquote(partes[1])
+            qs = parse_qs(parsed.query)
+            token = (qs.get("token") or [""])[0].strip()
+            local_path, fname, remove_after, err = WORKBENCH.fetch_installer_for_job(
+                job_id, token, sw_id, STATE.get_smb_auth()
+            )
+            if err or local_path is None:
+                status = HTTPStatus.UNAUTHORIZED if "token" in err.lower() else HTTPStatus.NOT_FOUND
+                self._send_json({"ok": False, "error": err or "Instalador não encontrado."}, status)
+                return
+            try:
+                file_size = local_path.stat().st_size
+                safe_name = fname.replace('"', "").replace("\r", "").replace("\n", "")
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(file_size))
+                self.send_header("Content-Disposition", f'attachment; filename="{safe_name}"')
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                with open(local_path, "rb") as fh:
+                    while True:
+                        chunk = fh.read(512 * 1024)
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+            finally:
+                if remove_after:
+                    local_path.unlink(missing_ok=True)
             return
 
         if parsed.path == "/api/events":
@@ -676,6 +806,274 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
             return
 
+        if parsed.path == "/api/workbench/register":
+            data = self._read_json()
+            client_ip = self.client_address[0] if self.client_address else ""
+            with STATE.lock:
+                sess = WORKBENCH.register_session(data, client_ip, STATE.maquinas_data, STATE.catalogo)
+                if sess.get("machine_id") and sess.get("installed_ids"):
+                    salvar_maquinas(STATE.maquinas_data)
+                    mq_payload = {
+                        "maquinas": STATE.maquinas_data["maquinas"],
+                        "instalacoes": STATE.maquinas_data["instalacoes"],
+                    }
+                else:
+                    mq_payload = None
+            STATE.log(
+                f"Bancada conectada: {sess['hostname']} ({client_ip}) — {sess['machine_name']} "
+                f"({len(sess['installed_ids'])} software(s) já detectados)."
+            )
+            if mq_payload:
+                STATE.emit("machine_update", mq_payload)
+            self._emit_workbench()
+            self._send_json({"ok": True, "session": sess})
+            return
+
+        if parsed.path == "/api/workbench/scan-result":
+            data = self._read_json()
+            session_id = str(data.get("session_id") or "").strip()
+            token = str(data.get("token") or "").strip()
+            with STATE.lock:
+                sess = WORKBENCH.update_scan_result(session_id, token, data, STATE.maquinas_data, STATE.catalogo)
+                if not sess:
+                    self._send_json({"ok": False, "error": "Sessão inválida."}, HTTPStatus.UNAUTHORIZED)
+                    return
+                if sess.get("machine_id"):
+                    salvar_maquinas(STATE.maquinas_data)
+                mq_payload = {
+                    "maquinas": STATE.maquinas_data["maquinas"],
+                    "instalacoes": STATE.maquinas_data["instalacoes"],
+                }
+            STATE.log(f"Bancada [{sess['hostname']}] scan atualizado: {len(sess['installed_ids'])} software(s) instalados.")
+            STATE.emit("machine_update", mq_payload)
+            self._emit_workbench()
+            self._send_json({"ok": True, "session": sess})
+            return
+
+        if parsed.path == "/api/workbench/disconnect":
+            data = self._read_json()
+            session_id = str(data.get("session_id") or "").strip()
+            token = str(data.get("token") or "").strip()
+            ok = WORKBENCH.disconnect_session(session_id, token)
+            if ok:
+                STATE.log(f"PC desconectado da bancada (sessão {session_id}).")
+                self._emit_workbench()
+            self._send_json({"ok": ok})
+            return
+
+        if parsed.path == "/api/workbench/remove":
+            data = self._read_json()
+            session_id = str(data.get("session_id") or "").strip()
+            ok = WORKBENCH.remove_session(session_id)
+            self._emit_workbench()
+            self._send_json({"ok": ok})
+            return
+
+        if parsed.path == "/api/workbench/bind-machine":
+            data = self._read_json()
+            session_id = str(data.get("session_id") or "").strip()
+            machine_id = str(data.get("machine_id") or "").strip()
+            with STATE.lock:
+                sess = WORKBENCH.bind_machine(session_id, machine_id, STATE.maquinas_data)
+            if not sess:
+                self._send_json({"ok": False, "error": "Sessão ou modelo não encontrado."}, HTTPStatus.NOT_FOUND)
+                return
+            self._emit_workbench()
+            self._send_json({"ok": True, "session": sess})
+            return
+
+        if parsed.path == "/api/workbench/rescan":
+            data = self._read_json()
+            session_id = str(data.get("session_id") or "").strip()
+            ok, err = WORKBENCH.request_rescan(session_id)
+            if not ok:
+                self._send_json({"ok": False, "error": err}, HTTPStatus.BAD_REQUEST)
+                return
+            self._emit_workbench()
+            self._send_json({"ok": True})
+            return
+
+        if parsed.path == "/api/workbench/save-bat-smb":
+            destino = str(self._read_json().get("destino") or STATE.destino_config).strip()
+            bat_texto = gerar_conectar_bancada_bat(self._server_base_url())
+            bat_filename = "Conectar_LabSync.bat"
+            try:
+                OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+                alvo_bat = OUTPUT_DIR / bat_filename
+                alvo_bat.write_text(bat_texto, encoding="ascii", errors="ignore")
+                saved_smb = ""
+                smb_info = smb_client.parse_smb_url(destino)
+                creds = STATE.get_smb_auth() if smb_info else None
+                if smb_info and not creds:
+                    self._send_json(
+                        {"ok": False, "needs_auth": True, "error": "Autentique a TI no Samba para salvar o .bat na pasta Scripts."},
+                        HTTPStatus.UNAUTHORIZED,
+                    )
+                    return
+                if smb_info and creds:
+                    host, share, _ = smb_info
+                    scripts_sub = str(APP_CONFIG.get("scripts_share_subpath", "Scripts")).strip("/\\") or "Scripts"
+                    ok_up, err_up = smb_client.upload_file(host, share, scripts_sub, creds, alvo_bat, bat_filename, overwrite=True)
+                    if not ok_up:
+                        self._send_json({"ok": False, "error": err_up or "Falha ao enviar para o Samba."}, HTTPStatus.BAD_REQUEST)
+                        return
+                    scripts_win = scripts_sub.replace("/", "\\")
+                    saved_smb = f"\\\\{host}\\{share}\\{scripts_win}\\{bat_filename}"
+                    STATE.log(f"Launcher de bancada enviado para o Samba: {saved_smb}")
+                self._send_json({"ok": True, "saved_path": str(alvo_bat), "saved_smb": saved_smb})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
+            return
+
+        if parsed.path == "/api/workbench/start-job":
+            data = self._read_json()
+            session_id = str(data.get("session_id") or "").strip()
+            ids = list(data.get("ids") or [])
+            destino = str(data.get("destino") or STATE.destino_config).strip()
+            pular_interativos = bool(data.get("pular_interativos", False))
+            forcar_reinstalacao = bool(data.get("forcar_reinstalacao", False))
+
+            smb_info = smb_client.parse_smb_url(destino)
+            creds = STATE.get_smb_auth() if smb_info else None
+            if smb_info and not creds:
+                self._send_json(
+                    {
+                        "ok": False,
+                        "needs_auth": True,
+                        "error": "Autentique a TI no Samba para o LabSync entregar os instaladores ao PC da bancada.",
+                    },
+                    HTTPStatus.UNAUTHORIZED,
+                )
+                return
+
+            with STATE.lock:
+                itens = [sw for sw in STATE.catalogo if not ids or sw["id"] in set(ids)]
+                items_state_copy = {k: dict(v) for k, v in STATE.items.items()}
+
+            if not itens:
+                self._send_json({"ok": False, "error": "Nenhum software selecionado para instalar."}, HTTPStatus.BAD_REQUEST)
+                return
+
+            # Garante o mapeamento real dos arquivos na pasta/Samba mesmo sem scan prévio
+            arquivos_origem: list[tuple[str, int]] = []
+            if smb_info:
+                host, share, subpath = smb_info
+                res_ls = smb_client.list_files(host, share, subpath, creds=creds)
+                if res_ls.get("needs_auth"):
+                    STATE.clear_smb_auth()
+                    self._send_json(
+                        {"ok": False, "needs_auth": True, "error": res_ls.get("error") or "Credenciais SMB expiradas."},
+                        HTTPStatus.UNAUTHORIZED,
+                    )
+                    return
+                if not res_ls.get("ok"):
+                    self._send_json(
+                        {"ok": False, "error": res_ls.get("error") or "Falha ao listar instaladores no Samba."},
+                        HTTPStatus.BAD_REQUEST,
+                    )
+                    return
+                arquivos_origem = res_ls.get("files") or []
+            else:
+                arquivos_origem = listar_arquivos_locais(Path(destino).expanduser())
+
+            file_map: dict[str, str] = {}
+            for sw in itens:
+                sw_id = sw["id"]
+                fname = (items_state_copy.get(sw_id) or {}).get("filename", "")
+                if not fname or not any(fn == fname for fn, _ in arquivos_origem):
+                    arq = encontrar_instalador_em_lista(arquivos_origem, sw)
+                    fname = arq[0] if arq else ""
+                if fname:
+                    file_map[sw_id] = fname
+                    items_state_copy.setdefault(sw_id, {})["filename"] = fname
+
+            snap_wb = WORKBENCH.snapshot()
+            sess_info = next((s for s in snap_wb["sessions"] if s["session_id"] == session_id), None)
+            perfil = re.sub(r"[^a-zA-Z0-9_-]+", "_", (sess_info or {}).get("machine_name") or "bancada").strip("_") or "bancada"
+            ps1_texto = gerar_script_ps1(itens, destino, nome_perfil=perfil, items_state=items_state_copy)
+
+            job, err = WORKBENCH.create_install_job(
+                session_id=session_id,
+                itens=itens,
+                destino=destino,
+                file_map=file_map,
+                ps1_content=ps1_texto,
+                pular_interativos=pular_interativos,
+                forcar_reinstalacao=forcar_reinstalacao,
+            )
+            if err or not job:
+                self._send_json({"ok": False, "error": err or "Não foi possível iniciar o job."}, HTTPStatus.BAD_REQUEST)
+                return
+
+            STATE.log(f"Instalação remota iniciada na bancada [{job['hostname']}] ({job['total']} software(s)).")
+            self._emit_workbench()
+            self._send_json({"ok": True, "job": job})
+            return
+
+        if parsed.path == "/api/workbench/cancel-job":
+            data = self._read_json()
+            job_id = str(data.get("job_id") or "").strip()
+            ok, err = WORKBENCH.cancel_job(job_id)
+            if not ok:
+                self._send_json({"ok": False, "error": err}, HTTPStatus.NOT_FOUND)
+                return
+            STATE.log(f"Cancelamento solicitado para o job da bancada {job_id}.")
+            self._emit_workbench()
+            self._send_json({"ok": True})
+            return
+
+        if parsed.path.startswith("/api/workbench/job-progress/"):
+            job_id = unquote(parsed.path.removeprefix("/api/workbench/job-progress/")).strip("/")
+            qs = parse_qs(parsed.query)
+            token = (qs.get("token") or [""])[0].strip()
+            data = self._read_json()
+            with STATE.lock:
+                job, cancel_req = WORKBENCH.record_job_progress(job_id, token, data, STATE.maquinas_data)
+                if not job:
+                    self._send_json({"ok": False, "error": "Job ou token inválido."}, HTTPStatus.UNAUTHORIZED)
+                    return
+                estado = str(data.get("estado") or "").strip().lower()
+                if estado in ("instalado", "erro", "nao_instalado"):
+                    salvar_maquinas(STATE.maquinas_data)
+                    mq_payload = {
+                        "maquinas": STATE.maquinas_data["maquinas"],
+                        "instalacoes": STATE.maquinas_data["instalacoes"],
+                    }
+                else:
+                    mq_payload = None
+            if data.get("log"):
+                STATE.log(f"[Bancada {job['hostname']}] {data['log']}")
+            if mq_payload:
+                STATE.emit("machine_update", mq_payload)
+            self._emit_workbench()
+            self._send_json({"ok": True, "cancel": cancel_req})
+            return
+
+        if parsed.path.startswith("/api/workbench/job-finish/"):
+            job_id = unquote(parsed.path.removeprefix("/api/workbench/job-finish/")).strip("/")
+            qs = parse_qs(parsed.query)
+            token = (qs.get("token") or [""])[0].strip()
+            data = self._read_json()
+            with STATE.lock:
+                job, resumo = WORKBENCH.finish_job(job_id, token, data, STATE.maquinas_data, STATE.catalogo)
+                if not job:
+                    self._send_json({"ok": False, "error": "Job ou token inválido."}, HTTPStatus.UNAUTHORIZED)
+                    return
+                if resumo:
+                    salvar_maquinas(STATE.maquinas_data)
+                mq_payload = {
+                    "maquinas": STATE.maquinas_data["maquinas"],
+                    "instalacoes": STATE.maquinas_data["instalacoes"],
+                }
+            STATE.log(
+                f"Bancada [{job['hostname']}] finalizada ({job['status_final']}): "
+                f"{job['instalados']} instalado(s), {job['erros']} erro(s), {job['nao_instalados']} ausente(s)."
+            )
+            STATE.emit("machine_update", mq_payload)
+            self._emit_workbench()
+            self._send_json({"ok": True, "job": job, "resumo": resumo})
+            return
+
         if parsed.path == "/api/machines/report":
             # Endpoint para o script .ps1/.bat enviar relatório automático das instalações da máquina
             data = self._read_json()
@@ -706,20 +1104,31 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_error(HTTPStatus.NOT_FOUND)
 
 
-def run_server(host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True) -> None:
-    """Inicia o servidor HTTP local com suporte a múltiplas threads e encerramento limpo."""
+def run_server(host: str = "0.0.0.0", port: int = 8765, open_browser: bool = True) -> None:
+    """Inicia o servidor HTTP local/LAN com suporte a múltiplas threads e encerramento limpo."""
     STATIC_DIR.mkdir(parents=True, exist_ok=True)
+    STATE.server_host = host
+    STATE.server_port = port
     server = ThreadingHTTPServer((host, port), RequestHandler)
-    url = f"http://{host}:{port}"
-    logger.info("Interface Web iniciada em %s", url)
-    print(f"Interface Web iniciada em {url}")
+    local_host = "127.0.0.1" if host in ("0.0.0.0", "", "::") else host
+    local_url = f"http://{local_host}:{port}"
+    lan_ip = detectar_ip_rede()
+    lan_url = f"http://{lan_ip}:{port}"
+    logger.info("Interface Web iniciada em %s (rede: %s)", local_url, lan_url)
+    print(f"Interface Web local:        {local_url}")
+    if host in ("0.0.0.0", "", "::"):
+        print(f"Acesso na rede (Bancada):   {lan_url}")
+        print(f"Comando no PC da bancada:   irm {lan_url}/bancada | iex")
+    else:
+        print("Aviso: servidor escutando apenas localmente. Use --host 0.0.0.0 para conectar PCs da bancada.")
     print("Pressione Ctrl+C para encerrar.")
     if open_browser:
-        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+        threading.Timer(0.6, lambda: webbrowser.open(local_url)).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nEncerrando servidor...")
     finally:
         STATE.clear_smb_auth()
+        WORKBENCH.cleanup()
         server.server_close()

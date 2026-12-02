@@ -232,3 +232,36 @@ def upload_file(
             return False, f"O arquivo '{remote_name}' já existe no Samba (marque 'Forçar atualização' para substituir)."
         return False, combined.strip() or f"Falha ao enviar via SMB (código {rc})."
     return True, ""
+
+
+def download_file(
+    host: str,
+    share: str,
+    subpath: str,
+    creds: dict | None,
+    remote_name: str,
+    local_path: Path,
+    timeout: int = 900,
+) -> tuple[bool, str]:
+    """Baixa um arquivo do compartilhamento SMB para local_path usando escrita atômica (.part)."""
+    local_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = local_path.with_name(local_path.name + ".part")
+    tmp_path.unlink(missing_ok=True)
+
+    esc_remote = _escape_smb_arg(remote_name)
+    esc_local = _escape_smb_arg(str(tmp_path))
+    cmd = _cd_prefix(subpath) + f'get "{esc_remote}" "{esc_local}"'
+
+    rc, out, err = run_smb_command(host, share, cmd, creds=creds, timeout=timeout)
+    combined = f"{out}\n{err}"
+    if is_auth_error(combined):
+        tmp_path.unlink(missing_ok=True)
+        return False, "Acesso negado no Samba (sessão expirada ou sem permissão)."
+    if rc != 0 or not tmp_path.exists():
+        tmp_path.unlink(missing_ok=True)
+        if "NT_STATUS_OBJECT_NAME_NOT_FOUND" in combined.upper():
+            return False, f"Arquivo '{remote_name}' não encontrado no Samba."
+        return False, combined.strip() or f"Falha ao baixar '{remote_name}' via SMB (código {rc})."
+
+    tmp_path.replace(local_path)
+    return True, ""

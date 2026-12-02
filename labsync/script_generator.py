@@ -62,7 +62,9 @@ def gerar_script_ps1(
         "    [switch]$ForcarReinstalacao,",
         "    [switch]$SemAtalhos,",
         '    [string]$ServidorUrl = "",',
-        '    [string]$ModeloMaquina = ""',
+        '    [string]$ModeloMaquina = "",',
+        '    [string]$JobId = "",',
+        '    [string]$TokenBancada = ""',
         ")",
         "",
         '$ErrorActionPreference = "Continue"',
@@ -70,6 +72,8 @@ def gerar_script_ps1(
         '$InicioExecucao = Get-Date',
         '$script:StatusFinal = "Interrompido pelo usuário (Ctrl+C) ou encerramento forçado"',
         '$script:ItemAtual = "Inicialização"',
+        '$script:ModoBancada = [bool]($ServidorUrl -and $JobId -and $TokenBancada)',
+        '$script:BancadaCancelada = $false',
         '$RelatorioItens = @()',
         '$StagingDir = Join-Path $env:TEMP "_staging_softwares"',
         'New-Item -ItemType Directory -Path $StagingDir -Force | Out-Null',
@@ -103,6 +107,86 @@ def gerar_script_ps1(
         "        motivo      = $Motivo",
         "        exit_code   = $ExitCode",
         "        comando     = $Comando",
+        "    }",
+        "}",
+        "",
+        "function Send-ProgressoBancada {",
+        '    param([string]$SoftwareId, [string]$Nome, [string]$Estado, [string]$Motivo = "", [int]$ExitCode = 0, [string]$LogLine = "")',
+        "    if (-not $script:ModoBancada) { return }",
+        "    try {",
+        '        $uri = ($ServidorUrl.TrimEnd("/")) + "/api/workbench/job-progress/${JobId}?token=${TokenBancada}"',
+        "        $bodyObj = @{",
+        "            software_id = $SoftwareId",
+        "            nome        = $Nome",
+        "            estado      = $Estado",
+        "            motivo      = $Motivo",
+        "            exit_code   = $ExitCode",
+        "            log         = $LogLine",
+        "        }",
+        "        $json = $bodyObj | ConvertTo-Json -Depth 4",
+        '        $resp = Invoke-RestMethod -Method Post -Uri $uri -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($json)) -TimeoutSec 12',
+        "        if ($resp -and $resp.cancel) {",
+        "            $script:BancadaCancelada = $true",
+        "        }",
+        "    } catch {}",
+        "}",
+        "",
+        "function Download-InstaladorBancada {",
+        '    param([string]$SoftwareId, [string]$Nome, [string]$NomeSugerido = "")',
+        "    if (-not $script:ModoBancada) { return $null }",
+        '    $uri = ($ServidorUrl.TrimEnd("/")) + "/api/workbench/installer/$JobId/${SoftwareId}?token=$TokenBancada"',
+        '    Send-ProgressoBancada -SoftwareId $SoftwareId -Nome $Nome -Estado "baixando" -Motivo "Baixando instalador do LabSync..." -LogLine "[$Nome] Baixando instalador do LabSync..."',
+        '    Write-Log "[$Nome] Baixando instalador do LabSync..." "Cyan"',
+        "    $req = [System.Net.HttpWebRequest]::Create($uri)",
+        "    $req.Timeout = 600000",
+        "    $req.ReadWriteTimeout = 600000",
+        "    $resp = $null",
+        "    try {",
+        "        $resp = $req.GetResponse()",
+        "    } catch [System.Net.WebException] {",
+        "        $httpResp = $_.Exception.Response",
+        "        if ($httpResp -and [int]$httpResp.StatusCode -eq 404) {",
+        "            return $null",
+        "        }",
+        "        throw",
+        "    }",
+        "    try {",
+        '        $fname = $NomeSugerido',
+        '        $cd = $resp.Headers["Content-Disposition"]',
+        '        if ($cd -and $cd -match \'filename="([^"]+)"\') { $fname = $Matches[1] }',
+        '        if (-not $fname) { $fname = "$SoftwareId.exe" }',
+        '        $fname = [System.IO.Path]::GetFileName($fname)',
+        "        $local = Join-Path $StagingDir $fname",
+        "        $total = $resp.ContentLength",
+        "        $totalMB = if ($total -gt 0) { [math]::Round($total / 1MB, 1) } else { 0 }",
+        '        $frames = @(".  ", ".. ", "...", "   ")',
+        "        $i = 0",
+        "        $inStream = $resp.GetResponseStream()",
+        "        $outStream = [System.IO.File]::Create($local)",
+        "        try {",
+        "            $buf = New-Object byte[] (512 * 1024)",
+        "            [long]$lido = 0",
+        "            while (($n = $inStream.Read($buf, 0, $buf.Length)) -gt 0) {",
+        "                $outStream.Write($buf, 0, $n)",
+        "                $lido += $n",
+        "                $mb = [math]::Round($lido / 1MB, 1)",
+        '                if ($total -gt 0) {',
+        '                    $pct = [math]::Min(100, [int](($lido * 100) / $total))',
+        '                    Write-Host ("`r  [$Nome] Baixando" + $frames[$i % 4] + " $mb / $totalMB MB ($pct%)   ") -NoNewline -ForegroundColor Cyan',
+        "                } else {",
+        '                    Write-Host ("`r  [$Nome] Baixando" + $frames[$i % 4] + " $mb MB   ") -NoNewline -ForegroundColor Cyan',
+        "                }",
+        "                $i++",
+        "            }",
+        "        } finally {",
+        "            $outStream.Dispose()",
+        "            $inStream.Dispose()",
+        '            Write-Host ("`r" + (" " * 100) + "`r") -NoNewline',
+        "        }",
+        "        Unblock-File -LiteralPath $local -ErrorAction SilentlyContinue",
+        "        return (Get-Item -LiteralPath $local)",
+        "    } finally {",
+        "        if ($resp) { $resp.Close() }",
         "    }",
         "}",
         "",
@@ -380,6 +464,7 @@ def gerar_script_ps1(
         "",
         "function Find-Instalador {",
         '    param([string]$ArquivoExato = "", [string]$PadraoArquivo = "")',
+        "    if (-not $PastaInstaladores -or -not (Test-Path -LiteralPath $PastaInstaladores)) { return $null }",
         "    if ($ArquivoExato) {",
         "        $caminhoExato = Join-Path $PastaInstaladores $ArquivoExato",
         "        if (Test-Path -LiteralPath $caminhoExato) {",
@@ -402,18 +487,33 @@ def gerar_script_ps1(
         '        [string]$CaminhoCheck = "",',
         '        [string]$ArquivoExato = ""',
         "    )",
+        "    if ($script:BancadaCancelada) { return }",
         "    $jaInstalado = Test-SoftwareInstalado -PadraoRegistro $PadraoRegistro -CaminhoCheck $CaminhoCheck",
         "    if ($jaInstalado) {",
         '        Write-Log "[$Nome] Já instalado ($jaInstalado) - pulando." "DarkGray"',
         '        Add-Relatorio -SoftwareId $SoftwareId -Nome $Nome -Status "instalado" -Motivo "Já instalado"',
+        '        Send-ProgressoBancada -SoftwareId $SoftwareId -Nome $Nome -Estado "instalado" -Motivo "Já instalado" -LogLine "[$Nome] Já instalado - pulando."',
         "        return",
         "    }",
         "",
         "    $arquivo = Find-Instalador -ArquivoExato $ArquivoExato -PadraoArquivo $PadraoArquivo",
+        "    $baixadoBancada = $false",
+        "    if (-not $arquivo -and $script:ModoBancada) {",
+        "        try {",
+        "            $arquivo = Download-InstaladorBancada -SoftwareId $SoftwareId -Nome $Nome -NomeSugerido $ArquivoExato",
+        "            if ($arquivo) { $baixadoBancada = $true }",
+        "        } catch {",
+        '            Write-Log "[$Nome] Erro ao baixar instalador do LabSync: $_" "Red"',
+        '            Add-Relatorio -SoftwareId $SoftwareId -Nome $Nome -Status "erro" -Motivo "Erro ao baixar do LabSync: $($_.Exception.Message)" -ExitCode 1',
+        '            Send-ProgressoBancada -SoftwareId $SoftwareId -Nome $Nome -Estado "erro" -Motivo "Erro ao baixar do LabSync: $($_.Exception.Message)" -ExitCode 1 -LogLine "[$Nome] Erro ao baixar: $($_.Exception.Message)"',
+        "            return",
+        "        }",
+        "    }",
         "    if (-not $arquivo) {",
         '        $ref = if ($ArquivoExato) { "$ArquivoExato / $PadraoArquivo" } else { $PadraoArquivo }',
         '        Write-Log "[$Nome] Não encontrado ($ref) - pulando." "Yellow"',
         '        Add-Relatorio -SoftwareId $SoftwareId -Nome $Nome -Status "nao_instalado" -Motivo "Instalador não encontrado na pasta ($ref)" -ExitCode -1',
+        '        Send-ProgressoBancada -SoftwareId $SoftwareId -Nome $Nome -Estado "nao_instalado" -Motivo "Instalador não encontrado ($ref)" -ExitCode -1 -LogLine "[$Nome] Não encontrado ($ref) - pulando."',
         "        return",
         "    }",
         "",
@@ -422,12 +522,18 @@ def gerar_script_ps1(
         '    $zipExtractDir = ""',
         '    $cmdLog = ""',
         "    try {",
-        "        $execPath = Copy-ParaLocal -Origem $arquivo -Nome $Nome",
+        "        if ($baixadoBancada) {",
+        "            $execPath = $arquivo.FullName",
+        "        } else {",
+        '            Send-ProgressoBancada -SoftwareId $SoftwareId -Nome $Nome -Estado "baixando" -Motivo "Copiando da rede ($($arquivo.Name))..." -LogLine "[$Nome] Copiando da rede..."',
+        "            $execPath = Copy-ParaLocal -Origem $arquivo -Nome $Nome",
+        "        }",
         '        $alvoExec = $execPath',
         '        $alvoNome = $arquivo.Name',
         '        if ($arquivo.Extension.ToLower() -in ".zip", ".rar", ".7z") {',
         '            $zipExtractDir = Join-Path $StagingDir ("ext_" + ($SoftwareId -replace "[^a-zA-Z0-9]", ""))',
         '            Write-Log "[$Nome] Extraindo pacote ($($arquivo.Name))..." "Green"',
+        '            Send-ProgressoBancada -SoftwareId $SoftwareId -Nome $Nome -Estado "instalando" -Motivo "Extraindo $($arquivo.Name)..." -LogLine "[$Nome] Extraindo $($arquivo.Name)..."',
         "            Expand-Compactado -Arquivo $execPath -Destino $zipExtractDir",
         '            $candidatos = Get-ChildItem -Path $zipExtractDir -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension.ToLower() -in ".exe", ".msi", ".msix", ".appx" -and $_.Name -notmatch "^unins" }',
         '            $instaladorInterno = $candidatos | Sort-Object @{Expression={ if ($_.Name -match "setup|install|writer") { 0 } elseif ($_.Extension -ieq ".msi") { 1 } else { 2 } }}, Length -Descending | Select-Object -First 1',
@@ -441,6 +547,7 @@ def gerar_script_ps1(
         '                Copy-Item -Path (Join-Path $zipExtractDir "*") -Destination $destAuto -Recurse -Force',
         '                Write-Log "[$Nome] Extraído em $destAuto." "Gray"',
         '                Add-Relatorio -SoftwareId $SoftwareId -Nome $Nome -Status "instalado" -ExitCode 0 -Comando "Expand-Compactado $($arquivo.Name)"',
+        '                Send-ProgressoBancada -SoftwareId $SoftwareId -Nome $Nome -Estado "instalado" -Motivo "Extraído em $destAuto" -ExitCode 0 -LogLine "[$Nome] Extraído em $destAuto."',
         "                return",
         "            }",
         "        }",
@@ -449,23 +556,28 @@ def gerar_script_ps1(
         '        if ($det.Tipo -eq "msix") {',
         '            $cmdLog = "Add-AppxPackage $alvoNome"',
         '            Write-Log "[$Nome] Instalando pacote MSIX ($alvoNome)..." "Green"',
+        '            Send-ProgressoBancada -SoftwareId $SoftwareId -Nome $Nome -Estado "instalando" -Motivo "Instalando MSIX ($alvoNome)..." -LogLine "[$Nome] Instalando MSIX..."',
         "            Add-AppxPackage -Path $alvoExec -ErrorAction Stop",
         '            Write-Log "[$Nome] Concluído (MSIX)." "Gray"',
         '            Add-Relatorio -SoftwareId $SoftwareId -Nome $Nome -Status "instalado" -ExitCode 0 -Comando $cmdLog',
+        '            Send-ProgressoBancada -SoftwareId $SoftwareId -Nome $Nome -Estado "instalado" -Motivo "Instalado (MSIX)" -ExitCode 0 -LogLine "[$Nome] Concluído (MSIX)."',
         "            return",
         "        }",
         '        if ($det.Tipo -eq "msi") {',
         '            $argsMsi = "/i `"$alvoExec`" $argsFinais"',
         '            $cmdLog = "msiexec.exe /i `"$alvoNome`" $argsFinais"',
         '            Write-Log "[$Nome] Executando instalador [$($det.Engine)] ($cmdLog)..." "Green"',
+        '            Send-ProgressoBancada -SoftwareId $SoftwareId -Nome $Nome -Estado "instalando" -Motivo "Instalando [$($det.Engine)]..." -LogLine "[$Nome] Executando [$($det.Engine)]..."',
         '            $proc = Start-Process -FilePath "msiexec.exe" -ArgumentList $argsMsi -PassThru',
         '        } elseif ($det.Tipo -eq "manual_fallback") {',
         '            $cmdLog = "$alvoNome (interativo - engine desconhecida)"',
         '            Write-Log "[$Nome] Engine não identificada automaticamente — abrindo instalador ($alvoNome)..." "Yellow"',
+        '            Send-ProgressoBancada -SoftwareId $SoftwareId -Nome $Nome -Estado "aguardando_manual" -Motivo "Confirme a instalação na tela do PC da bancada ($alvoNome)" -LogLine "[$Nome] Aguardando confirmação manual na tela ($alvoNome)..."',
         "            $proc = Start-Process -FilePath $alvoExec -PassThru",
         "        } else {",
         '            $cmdLog = if ($argsFinais) { "$alvoNome $argsFinais" } else { $alvoNome }',
         '            Write-Log "[$Nome] Executando instalador [$($det.Engine)] ($cmdLog)..." "Green"',
+        '            Send-ProgressoBancada -SoftwareId $SoftwareId -Nome $Nome -Estado "instalando" -Motivo "Instalando [$($det.Engine)]..." -LogLine "[$Nome] Executando [$($det.Engine)]..."',
         '            if ($argsFinais) {',
         "                $proc = Start-Process -FilePath $alvoExec -ArgumentList $argsFinais -PassThru",
         "            } else {",
@@ -477,21 +589,29 @@ def gerar_script_ps1(
         '            $argsRetry = "/allusers /S"',
         '            $cmdLog = "$alvoNome $argsRetry"',
         '            Write-Log "[$Nome] Código 666660 (NSIS Multi-User) — tentando automaticamente com $argsRetry..." "Yellow"',
+        '            Send-ProgressoBancada -SoftwareId $SoftwareId -Nome $Nome -Estado "instalando" -Motivo "Tentando NSIS Multi-User (/allusers /S)..." -LogLine "[$Nome] Retry NSIS Multi-User..."',
         "            $proc = Start-Process -FilePath $alvoExec -ArgumentList $argsRetry -PassThru",
         '            Wait-ProcessoAnimado -Proc $proc -Label "[$Nome] Reinstalando"',
         "        }",
         "        if ($proc.ExitCode -in 0, 3010) {",
         '            Write-Log "[$Nome] Concluído (Código: $($proc.ExitCode))." "Gray"',
         '            Add-Relatorio -SoftwareId $SoftwareId -Nome $Nome -Status "instalado" -ExitCode $proc.ExitCode -Comando $cmdLog',
+        '            Send-ProgressoBancada -SoftwareId $SoftwareId -Nome $Nome -Estado "instalado" -Motivo "Instalado agora" -ExitCode $proc.ExitCode -LogLine "[$Nome] Concluído (Código: $($proc.ExitCode))."',
         "        } else {",
         '            Write-Log "[$Nome] Finalizado com alerta/erro (Código: $($proc.ExitCode)). Verifique o log." "Red"',
         '            Add-Relatorio -SoftwareId $SoftwareId -Nome $Nome -Status "erro" -Motivo "Código de saída $($proc.ExitCode)" -ExitCode $proc.ExitCode -Comando $cmdLog',
+        '            Send-ProgressoBancada -SoftwareId $SoftwareId -Nome $Nome -Estado "erro" -Motivo "Código de saída $($proc.ExitCode)" -ExitCode $proc.ExitCode -LogLine "[$Nome] Erro (Código: $($proc.ExitCode))."',
         "        }",
         "    } catch {",
         '        Write-Log "[$Nome] Erro ao executar instalador: $_" "Red"',
         '        Add-Relatorio -SoftwareId $SoftwareId -Nome $Nome -Status "erro" -Motivo "$($_.Exception.Message)" -ExitCode 1 -Comando $cmdLog',
+        '        Send-ProgressoBancada -SoftwareId $SoftwareId -Nome $Nome -Estado "erro" -Motivo "$($_.Exception.Message)" -ExitCode 1 -LogLine "[$Nome] Erro: $($_.Exception.Message)"',
         "    } finally {",
-        "        Remove-TempLocal -CaminhoLocal $execPath -CaminhoOrigem $arquivo.FullName",
+        "        if ($baixadoBancada) {",
+        '            if ($execPath -and (Test-Path -LiteralPath $execPath)) { Remove-Item -LiteralPath $execPath -Force -ErrorAction SilentlyContinue }',
+        "        } else {",
+        "            Remove-TempLocal -CaminhoLocal $execPath -CaminhoOrigem $arquivo.FullName",
+        "        }",
         '        if ($zipExtractDir -and (Test-Path -LiteralPath $zipExtractDir)) { Remove-Item -LiteralPath $zipExtractDir -Recurse -Force -ErrorAction SilentlyContinue }',
         "    }",
         "}",
@@ -504,12 +624,16 @@ def gerar_script_ps1(
         'Write-Log "Arquivo de relatório (.json): $ReportFile" "Cyan"',
         "",
         "try {",
-        "    if (-not (Test-Path -LiteralPath $PastaInstaladores)) {",
+        "    if (-not $script:ModoBancada -and -not (Test-Path -LiteralPath $PastaInstaladores)) {",
         '        $script:StatusFinal = "Erro: Pasta de instaladores não encontrada ($PastaInstaladores)"',
         '        Write-Log "ERRO: Pasta de instaladores não encontrada: $PastaInstaladores" "Red"',
         "        throw $script:StatusFinal",
         "    }",
-        '    Write-Log "Usando pasta de instaladores: $PastaInstaladores" "Cyan"',
+        "    if ($script:ModoBancada) {",
+        '        Write-Log "Modo Bancada ativo: recebendo instaladores via HTTP do LabSync ($ServidorUrl)." "Cyan"',
+        "    } else {",
+        '        Write-Log "Usando pasta de instaladores: $PastaInstaladores" "Cyan"',
+        "    }",
         '    if (-not $ForcarReinstalacao) { Write-Log "Detecção automática ativa: softwares já instalados serão pulados." "Cyan" }',
     ]
 
@@ -526,6 +650,7 @@ def gerar_script_ps1(
             add_path = port.get("add_path", "")
             check_path = _caminho_deteccao_software(item, portatil=True) or dest
             arq_exato = _ps_single_quote((items_state.get(item["id"]) or {}).get("filename", ""))
+            linhas.append(f"if (-not $script:BancadaCancelada) {{")
             linhas.append(f'$script:ItemAtual = "{nome_ps}"')
             linhas.append(f'$jaPort{idx} = Test-SoftwareInstalado -CaminhoCheck "{check_path}"')
             linhas.append(f"if ($jaPort{idx}) {{")
@@ -533,10 +658,16 @@ def gerar_script_ps1(
                 linhas.append(f'    Add-SystemPath "{add_path}"')
             linhas.append(f'    Write-Log "[{nome_ps}] Já instalado ($jaPort{idx}) - pulando." "DarkGray"')
             linhas.append(f'    Add-Relatorio -SoftwareId "{sw_id_ps}" -Nome "{nome_ps}" -Status "instalado" -Motivo "Já instalado"')
+            linhas.append(f'    Send-ProgressoBancada -SoftwareId "{sw_id_ps}" -Nome "{nome_ps}" -Estado "instalado" -Motivo "Já instalado" -LogLine "[{nome_ps}] Já instalado - pulando."')
             linhas.append("} else {")
             linhas.append(f"    {var} = Find-Instalador -ArquivoExato '{arq_exato}' -PadraoArquivo \"{padrao}\"")
+            linhas.append(f"    $portBancada{idx} = $false")
+            linhas.append(f"    if (-not {var} -and $script:ModoBancada) {{")
+            linhas.append(f'        try {{ {var} = Download-InstaladorBancada -SoftwareId "{sw_id_ps}" -Nome "{nome_ps}" -NomeSugerido \'{arq_exato}\'; if ({var}) {{ $portBancada{idx} = $true }} }} catch {{ Write-Log "[{nome_ps}] Erro ao baixar: $_" "Red" }}')
+            linhas.append("    }")
             linhas.append(f"    if ({var}) {{")
             linhas.append("        try {")
+            linhas.append(f'            Send-ProgressoBancada -SoftwareId "{sw_id_ps}" -Nome "{nome_ps}" -Estado "instalando" -Motivo "Extraindo portátil em {dest}..." -LogLine "[{nome_ps}] Instalando portátil..."')
             if tipo == "jar_brmodelo":
                 linhas.append(f'            Write-Log "[{nome_ps}] Copiando para {dest}..." "Green"')
                 linhas.append(f'            New-Item -ItemType Directory -Path "{dest}" -Force | Out-Null')
@@ -545,10 +676,10 @@ def gerar_script_ps1(
                 linhas.append(f'            Set-Content -Path "{dest}\\BrModelo.bat" -Value \'@echo off`r`nstart "" javaw -jar "{dest}\\brModelo.jar"\'')
                 linhas.append(f'            Write-Log "[{nome_ps}] Copiado para {dest}." "Gray"')
             elif tipo == "argouml_extract":
-                linhas.append(f'            $argoLocal{idx} = Copy-ParaLocal -Origem {var} -Nome "{nome_ps}"')
+                linhas.append(f'            $argoLocal{idx} = if ($portBancada{idx}) {{ {var}.FullName }} else {{ Copy-ParaLocal -Origem {var} -Nome "{nome_ps}" }}')
                 linhas.append(f'            Write-Log "[{nome_ps}] Extraindo $({var}.Name) em {dest} (compatível com Java 64-bit)..." "Green"')
                 linhas.append(f'            Expand-Compactado -Arquivo $argoLocal{idx} -Destino "{dest}"')
-                linhas.append(f'            Remove-TempLocal -CaminhoLocal $argoLocal{idx} -CaminhoOrigem {var}.FullName')
+                linhas.append(f'            if ($portBancada{idx}) {{ Remove-Item -LiteralPath $argoLocal{idx} -Force -ErrorAction SilentlyContinue }} else {{ Remove-TempLocal -CaminhoLocal $argoLocal{idx} -CaminhoOrigem {var}.FullName }}')
                 linhas.append(f'            Remove-Item -LiteralPath \'{dest}\\$PLUGINSDIR\' -Recurse -Force -ErrorAction SilentlyContinue')
                 linhas.append(f'            $argoJar{idx} = Get-ChildItem -Path "{dest}" -Recurse -Filter "argouml.jar" -File -ErrorAction SilentlyContinue | Select-Object -First 1')
                 linhas.append(f'            $argoJarPath{idx} = if ($argoJar{idx}) {{ $argoJar{idx}.FullName }} else {{ "{dest}\\argouml.jar" }}')
@@ -556,22 +687,28 @@ def gerar_script_ps1(
                 linhas.append(f'            Set-Content -Path "{dest}\\ArgoUML.bat" -Value $batArgo -Encoding ASCII')
                 linhas.append(f'            Write-Log "[{nome_ps}] Extraído em {dest} com launcher ArgoUML.bat." "Gray"')
             else:
-                linhas.append(f'            $zipLocal{idx} = Copy-ParaLocal -Origem {var} -Nome "{nome_ps}"')
+                linhas.append(f'            $zipLocal{idx} = if ($portBancada{idx}) {{ {var}.FullName }} else {{ Copy-ParaLocal -Origem {var} -Nome "{nome_ps}" }}')
                 linhas.append(f'            Write-Log "[{nome_ps}] Extraindo $({var}.Name) em {dest}..." "Green"')
                 linhas.append(f'            Expand-Compactado -Arquivo $zipLocal{idx} -Destino "{dest}"')
-                linhas.append(f'            Remove-TempLocal -CaminhoLocal $zipLocal{idx} -CaminhoOrigem {var}.FullName')
+                linhas.append(f'            if ($portBancada{idx}) {{ Remove-Item -LiteralPath $zipLocal{idx} -Force -ErrorAction SilentlyContinue }} else {{ Remove-TempLocal -CaminhoLocal $zipLocal{idx} -CaminhoOrigem {var}.FullName }}')
                 if add_path:
                     linhas.append(f'            Add-SystemPath "{add_path}"')
                 linhas.append(f'            Write-Log "[{nome_ps}] Extraído em {dest}." "Gray"')
             linhas.append(f'            Add-Relatorio -SoftwareId "{sw_id_ps}" -Nome "{nome_ps}" -Status "instalado"')
+            linhas.append(f'            Send-ProgressoBancada -SoftwareId "{sw_id_ps}" -Nome "{nome_ps}" -Estado "instalado" -Motivo "Instalado em {dest}" -LogLine "[{nome_ps}] Concluído em {dest}."')
             linhas.append("        } catch {")
             linhas.append(f'            Write-Log "[{nome_ps}] Erro ao extrair: $_" "Red"')
             linhas.append(f'            Add-Relatorio -SoftwareId "{sw_id_ps}" -Nome "{nome_ps}" -Status "erro" -Motivo "$_" -ExitCode 1')
+            linhas.append(f'            Send-ProgressoBancada -SoftwareId "{sw_id_ps}" -Nome "{nome_ps}" -Estado "erro" -Motivo "$($_.Exception.Message)" -ExitCode 1 -LogLine "[{nome_ps}] Erro: $($_.Exception.Message)"')
+            linhas.append("        } finally {")
+            linhas.append(f'            if ($portBancada{idx} -and {var} -and (Test-Path -LiteralPath {var}.FullName)) {{ Remove-Item -LiteralPath {var}.FullName -Force -ErrorAction SilentlyContinue }}')
             linhas.append("        }")
             linhas.append("    } else {")
             linhas.append(f'        Write-Log "[{nome_ps}] Não encontrado ({padrao}) - pulando." "Yellow"')
             linhas.append(f'        Add-Relatorio -SoftwareId "{sw_id_ps}" -Nome "{nome_ps}" -Status "nao_instalado" -Motivo "Instalador não encontrado ({padrao})" -ExitCode -1')
+            linhas.append(f'        Send-ProgressoBancada -SoftwareId "{sw_id_ps}" -Nome "{nome_ps}" -Estado "nao_instalado" -Motivo "Instalador não encontrado ({padrao})" -ExitCode -1 -LogLine "[{nome_ps}] Não encontrado."')
             linhas.append("    }")
+            linhas.append("}")
             linhas.append("}")
 
     if silenciosos:
@@ -612,37 +749,65 @@ def gerar_script_ps1(
         linhas += [
             "    )",
             "    foreach ($m in $manuais) {",
+            "        if ($script:BancadaCancelada) { break }",
             "        $jaMan = Test-SoftwareInstalado -PadraoRegistro $m[3] -CaminhoCheck $m[4]",
             "        if ($jaMan) {",
             '            Write-Log "[$($m[1])] Já instalado ($jaMan) - pulando." "DarkGray"',
             '            Add-Relatorio -SoftwareId $m[0] -Nome $m[1] -Status "instalado" -Motivo "Já instalado"',
+            '            Send-ProgressoBancada -SoftwareId $m[0] -Nome $m[1] -Estado "instalado" -Motivo "Já instalado" -LogLine "[$($m[1])] Já instalado - pulando."',
             "            continue",
             "        }",
             "        $arq = Find-Instalador -ArquivoExato $m[5] -PadraoArquivo $m[2]",
+            "        $manBancada = $false",
+            "        if (-not $arq -and $script:ModoBancada) {",
+            "            try {",
+            "                $arq = Download-InstaladorBancada -SoftwareId $m[0] -Nome $m[1] -NomeSugerido $m[5]",
+            "                if ($arq) { $manBancada = $true }",
+            "            } catch {",
+            '                Write-Log "[$($m[1])] Erro ao baixar instalador manual do LabSync: $_" "Red"',
+            '                Add-Relatorio -SoftwareId $m[0] -Nome $m[1] -Status "erro" -Motivo "Erro ao baixar do LabSync: $($_.Exception.Message)" -ExitCode 1',
+            '                Send-ProgressoBancada -SoftwareId $m[0] -Nome $m[1] -Estado "erro" -Motivo "Erro ao baixar do LabSync: $($_.Exception.Message)" -ExitCode 1 -LogLine "[$($m[1])] Erro ao baixar."',
+            "                continue",
+            "            }",
+            "        }",
             "        if ($arq) {",
             '            $script:ItemAtual = $m[1]',
             '            $manLocal = ""',
             "            try {",
-            "                $manLocal = Copy-ParaLocal -Origem $arq -Nome $m[1]",
+            "                if ($manBancada) {",
+            "                    $manLocal = $arq.FullName",
+            "                } else {",
+            '                    Send-ProgressoBancada -SoftwareId $m[0] -Nome $m[1] -Estado "baixando" -Motivo "Copiando da rede ($($arq.Name))..." -LogLine "[$($m[1])] Copiando da rede..."',
+            "                    $manLocal = Copy-ParaLocal -Origem $arq -Nome $m[1]",
+            "                }",
             '                Write-Log "[$($m[1])] Abrindo instalador manual ($($arq.Name))..." "Yellow"',
+            '                Send-ProgressoBancada -SoftwareId $m[0] -Nome $m[1] -Estado "aguardando_manual" -Motivo "Confirme a instalação na tela do PC da bancada ($($arq.Name))" -LogLine "[$($m[1])] Aguardando confirmação manual na tela ($($arq.Name))..."',
             "                $proc = Start-Process -FilePath $manLocal -PassThru",
             '                Wait-ProcessoAnimado -Proc $proc -Label "[$($m[1])] Aguardando instalador"',
             "                if ($proc.ExitCode -in 0, 3010) {",
             '                    Write-Log "[$($m[1])] Concluído (Código: $($proc.ExitCode))." "Gray"',
             '                    Add-Relatorio -SoftwareId $m[0] -Nome $m[1] -Status "instalado" -ExitCode $proc.ExitCode',
+            '                    Send-ProgressoBancada -SoftwareId $m[0] -Nome $m[1] -Estado "instalado" -Motivo "Confirmado manualmente" -ExitCode $proc.ExitCode -LogLine "[$($m[1])] Confirmado e concluído."',
             "                } else {",
             '                    Write-Log "[$($m[1])] Finalizado com código $($proc.ExitCode)." "Red"',
             '                    Add-Relatorio -SoftwareId $m[0] -Nome $m[1] -Status "erro" -Motivo "Instalador manual retornou código $($proc.ExitCode)" -ExitCode $proc.ExitCode',
+            '                    Send-ProgressoBancada -SoftwareId $m[0] -Nome $m[1] -Estado "erro" -Motivo "Instalador manual retornou código $($proc.ExitCode)" -ExitCode $proc.ExitCode -LogLine "[$($m[1])] Erro (Código: $($proc.ExitCode))."',
             "                }",
             "            } catch {",
             '                Write-Log "[$($m[1])] Erro ao abrir instalador manual: $_" "Red"',
             '                Add-Relatorio -SoftwareId $m[0] -Nome $m[1] -Status "erro" -Motivo "$($_.Exception.Message)" -ExitCode 1',
+            '                Send-ProgressoBancada -SoftwareId $m[0] -Nome $m[1] -Estado "erro" -Motivo "$($_.Exception.Message)" -ExitCode 1 -LogLine "[$($m[1])] Erro: $($_.Exception.Message)"',
             "            } finally {",
-            "                Remove-TempLocal -CaminhoLocal $manLocal -CaminhoOrigem $arq.FullName",
+            "                if ($manBancada) {",
+            '                    if ($manLocal -and (Test-Path -LiteralPath $manLocal)) { Remove-Item -LiteralPath $manLocal -Force -ErrorAction SilentlyContinue }',
+            "                } else {",
+            "                    Remove-TempLocal -CaminhoLocal $manLocal -CaminhoOrigem $arq.FullName",
+            "                }",
             "            }",
             "        } else {",
             '            Write-Log "[$($m[1])] Instalador manual não encontrado ($($m[2])) - pulando." "Yellow"',
             '            Add-Relatorio -SoftwareId $m[0] -Nome $m[1] -Status "nao_instalado" -Motivo "Instalador manual não encontrado ($($m[2]))" -ExitCode -1',
+            '            Send-ProgressoBancada -SoftwareId $m[0] -Nome $m[1] -Estado "nao_instalado" -Motivo "Instalador manual não encontrado ($($m[2]))" -ExitCode -1 -LogLine "[$($m[1])] Não encontrado."',
             "        }",
             "    }",
             "}",
@@ -678,7 +843,11 @@ def gerar_script_ps1(
 
     linhas += [
         "",
-        '    $script:StatusFinal = "Concluído normalmente"',
+        '    if ($script:BancadaCancelada) {',
+        '        $script:StatusFinal = "Cancelado pelo operador no LabSync"',
+        '    } else {',
+        '        $script:StatusFinal = "Concluído normalmente"',
+        '    }',
         "} catch {",
         '    if ($script:StatusFinal -like "Interrompido*") {',
         '        $script:StatusFinal = "Erro fatal durante [$($script:ItemAtual)]: $($_.Exception.Message)"',
@@ -746,7 +915,15 @@ def gerar_script_ps1(
         '    Write-Log "Log salvo em: $LogFile" "Cyan"',
         '    Write-Log "============================================================================" "Cyan"',
         "",
-        "    if ($ServidorUrl) {",
+        "    if ($script:ModoBancada) {",
+        "        try {",
+        '            $endpoint = ($ServidorUrl.TrimEnd("/")) + "/api/workbench/job-finish/${JobId}?token=${TokenBancada}"',
+        '            Invoke-RestMethod -Method Post -Uri $endpoint -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($payloadJson)) -TimeoutSec 20 | Out-Null',
+        '            Write-Log "Relatório final enviado à bancada do LabSync." "Cyan"',
+        "        } catch {",
+        '            Write-Log "Aviso: não foi possível enviar relatório final ao LabSync: $_" "Yellow"',
+        "        }",
+        "    } elseif ($ServidorUrl) {",
         "        try {",
         '            $endpoint = ($ServidorUrl.TrimEnd("/")) + "/api/machines/report"',
         '            Invoke-RestMethod -Method Post -Uri $endpoint -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($payloadJson)) -TimeoutSec 15 | Out-Null',

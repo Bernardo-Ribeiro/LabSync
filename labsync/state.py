@@ -24,6 +24,7 @@ from . import downloader as engine
 from . import smb_client
 from .config import APP_CONFIG, CONFIG_PADRAO, EXTENSOES_ARQUIVO
 from .inventory import carregar_catalogo, carregar_maquinas, salvar_catalogo
+from .workbench import WorkbenchManager, detectar_ip_rede
 
 logger = logging.getLogger("labsync.state")
 
@@ -42,6 +43,8 @@ class AppState:
         self.items: dict[str, dict] = {}
         self.subscribers: list[queue.Queue] = []
         self.smb_auth: dict | None = None
+        self.server_host: str = "0.0.0.0"
+        self.server_port: int = 8765
         self._init_items()
 
     def clear_smb_auth(self) -> None:
@@ -144,12 +147,16 @@ class AppState:
                 "is_running": self.is_running,
                 "smb_authenticated": bool(self.smb_auth),
                 "smb_username": self.smb_auth.get("username", "") if self.smb_auth else "",
+                "server_host": self.server_host,
+                "server_port": self.server_port,
+                "lan_ip": detectar_ip_rede(),
                 "logs": self.logs[-120:],
                 "counts": counts,
             }
 
 
 STATE = AppState()
+WORKBENCH = WorkbenchManager()
 
 
 def encontrar_instalador_em_lista(arquivos: list[tuple[str, int]], sw: dict) -> tuple[str, int] | None:

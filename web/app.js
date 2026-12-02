@@ -11,6 +11,12 @@ let TELA_ATUAL = "downloads";
 let APP_TITLE = "Gerenciador de Softwares";
 let DEFAULT_PROFILE = "lab_padrao";
 let SCRIPTS_SUBPATH = "Scripts";
+let SMB_AUTHENTICATED = false;
+let WORKBENCH = { sessions: [], jobs: [], online_count: 0, server_url: "", is_network_exposed: true };
+let WB_ACTIVE_JOB_ID = "";
+let WB_MODAL_SESSION_ID = "";
+let WB_MODAL_SELECTED = new Set();
+let WB_LAST_MANUAL_KEY = "";
 
 function toast(msg, icon = "fi-sr-check") {
   const stack = document.getElementById("toast-stack");
@@ -64,6 +70,7 @@ async function carregarEstadoInicial() {
   atualizarBotoesExecucao();
   renderTabela();
   carregarMaquinas();
+  carregarBancada();
   conectarSSE();
 
   if (!IS_RUNNING) {
@@ -117,6 +124,11 @@ function conectarSSE() {
     if (d.instalacoes) INSTALACOES = d.instalacoes;
     popularFiltroMaquinas();
     renderMatrizMaquinas();
+    if (TELA_ATUAL === "bancada") renderBancada();
+  });
+  evt.addEventListener("workbench_update", (e) => {
+    const d = JSON.parse(e.data || "{}");
+    aplicarEstadoBancada(d);
   });
 }
 
@@ -333,19 +345,23 @@ function selecionarTodosVisiveis(val) {
 }
 
 function atualizarStatusSmb(autenticado, usuario) {
+  SMB_AUTHENTICATED = !!autenticado;
   const badge = document.getElementById("smb-session-badge");
   const btnAuth = document.getElementById("btn-smb-auth");
   const btnLogout = document.getElementById("btn-smb-logout");
+  const wbBtnAuth = document.getElementById("wb-btn-smb-auth");
   if (autenticado) {
     badge.className = "badge b-ok";
     badge.innerHTML = `<i class="fi fi-sr-unlock"></i> TI: ${escapeHtml(usuario)}`;
     btnAuth.style.display = "none";
     btnLogout.style.display = "inline-flex";
+    if (wbBtnAuth) wbBtnAuth.style.display = "none";
   } else {
     badge.className = "badge b-pendente";
     badge.innerHTML = `<i class="fi fi-sr-lock"></i> SMB não autenticado`;
     btnAuth.style.display = "inline-flex";
     btnLogout.style.display = "none";
+    if (wbBtnAuth) wbBtnAuth.style.display = "inline-flex";
   }
 }
 
@@ -405,6 +421,12 @@ async function enviarAuthSmb() {
       await verificarDestino();
     } else if (acao && acao.type === "download") {
       await iniciarDownloadCustom(acao.ids);
+    } else if (acao && acao.type === "workbench_install") {
+      await dispararJobBancada(acao.payload);
+    } else if (acao && acao.type === "workbench_save_bat") {
+      await salvarLauncherBancadaSmb();
+    } else if (acao && acao.type === "workbench_only") {
+      await verificarDestino();
     } else {
       await verificarDestino();
     }
@@ -985,10 +1007,14 @@ function trocarTela(tela) {
   TELA_ATUAL = tela;
   document.getElementById("view-downloads").style.display = tela === "downloads" ? "block" : "none";
   document.getElementById("view-maquinas").style.display = tela === "maquinas" ? "block" : "none";
+  document.getElementById("view-bancada").style.display = tela === "bancada" ? "block" : "none";
   document.getElementById("tab-downloads").classList.toggle("active", tela === "downloads");
   document.getElementById("tab-maquinas").classList.toggle("active", tela === "maquinas");
+  document.getElementById("tab-bancada").classList.toggle("active", tela === "bancada");
   if (tela === "maquinas") {
     carregarMaquinas();
+  } else if (tela === "bancada") {
+    carregarBancada();
   }
 }
 
@@ -1520,6 +1546,454 @@ function escapeHtml(s) {
 }
 function escapeJs(s) {
   return String(s || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+}
+
+// =========================================================================
+// Tela Bancada (Instalação Remota na Bancada da TI)
+// =========================================================================
+async function carregarBancada() {
+  try {
+    const resp = await fetch("/api/workbench/state");
+    if (!resp.ok) return;
+    const data = await resp.json();
+    aplicarEstadoBancada(data);
+  } catch (e) {}
+}
+
+function aplicarEstadoBancada(data) {
+  if (!data || typeof data !== "object") return;
+  WORKBENCH = data;
+  const pill = document.getElementById("bancada-online-pill");
+  const onlineCount = data.online_count || 0;
+  if (pill) {
+    pill.textContent = String(onlineCount);
+    pill.style.display = onlineCount > 0 ? "inline-flex" : "none";
+  }
+
+  // Alerta de confirmação manual no título da página + toast
+  const manualJob = (data.jobs || []).find(j => j.status === "waiting_manual" && j.waiting_manual_software);
+  if (manualJob) {
+    const swNome = manualJob.waiting_manual_software.nome || "";
+    document.title = `⚠ Confirmar: ${swNome} — ${APP_TITLE}`;
+    const mKey = `${manualJob.job_id}:${manualJob.waiting_manual_software.software_id}`;
+    if (mKey !== WB_LAST_MANUAL_KEY) {
+      WB_LAST_MANUAL_KEY = mKey;
+      toast(`Bancada (${manualJob.hostname}): confirme "${swNome}" na tela do PC!`, "fi-sr-exclamation");
+    }
+  } else {
+    WB_LAST_MANUAL_KEY = "";
+    document.title = APP_TITLE;
+  }
+
+  renderBancada();
+}
+
+function wbStatusSessaoMeta(sess) {
+  if (!sess.online || sess.status === "offline") return ["Offline", "b-pendente", ""];
+  if (sess.status === "waiting_manual") return ["Confirmar na tela!", "b-manual", "manual"];
+  if (sess.status === "installing") return ["Instalando...", "b-baixando", "busy"];
+  if (sess.status === "scanning") return ["Escaneando...", "b-resolvendo", "busy"];
+  return ["Pronto na bancada", "b-ok", "online"];
+}
+
+function wbStatusItemMeta(st) {
+  const map = {
+    na_fila: ["Na fila", "b-pendente", ""],
+    baixando: ["Baixando...", "b-baixando", "fi-sr-arrow-small-down"],
+    instalando: ["Instalando...", "b-baixando", "fi-sr-refresh"],
+    aguardando_manual: ["Confirmar na tela!", "b-manual", "fi-sr-exclamation"],
+    instalado: ["Instalado", "b-ok", "fi-sr-check"],
+    erro: ["Erro", "b-falha", "fi-sr-cross-small"],
+    nao_instalado: ["Ausente", "b-manual", "fi-sr-ban"],
+  };
+  return map[st] || [st || "Na fila", "b-pendente", ""];
+}
+
+function renderBancada() {
+  const url = WORKBENCH.server_url || window.location.origin;
+  const warnLocal = document.getElementById("wb-local-only-warn");
+  if (warnLocal) warnLocal.style.display = WORKBENCH.is_network_exposed === false ? "flex" : "none";
+
+  const urlText = document.getElementById("wb-server-url-text");
+  if (urlText) urlText.textContent = url;
+  const oneLiner = document.getElementById("wb-oneliner");
+  if (oneLiner) oneLiner.textContent = `irm ${url}/bancada | iex`;
+
+  const wbBtnAuth = document.getElementById("wb-btn-smb-auth");
+  if (wbBtnAuth) {
+    const dest = (document.getElementById("destino-input")?.value || "").trim().toLowerCase();
+    wbBtnAuth.style.display = (!SMB_AUTHENTICATED && dest.startsWith("smb://")) ? "inline-flex" : "none";
+  }
+
+  // Banner de confirmação manual
+  const manualJob = (WORKBENCH.jobs || []).find(j => j.status === "waiting_manual" && j.waiting_manual_software);
+  const banner = document.getElementById("wb-manual-banner");
+  if (banner) {
+    if (manualJob) {
+      banner.style.display = "flex";
+      document.getElementById("wb-manual-banner-title").textContent =
+        `Aguardando confirmação manual em ${manualJob.hostname}: ${manualJob.waiting_manual_software.nome}`;
+    } else {
+      banner.style.display = "none";
+    }
+  }
+
+  // Lista de PCs conectados na bancada
+  const listEl = document.getElementById("wb-sessions-list");
+  if (!listEl) return;
+  const sessions = WORKBENCH.sessions || [];
+  if (sessions.length === 0) {
+    listEl.innerHTML = `
+      <div class="wb-empty">
+        <div style="font-size:1.4rem; margin-bottom:6px;"><i class="fi fi-sr-laptop"></i></div>
+        <div><strong>Nenhum computador conectado na bancada ainda.</strong></div>
+        <div class="small" style="margin-top:4px;">Execute o comando acima (ou dê duplo clique em <code>Conectar_LabSync.bat</code>) no PC Windows da bancada — ele aparecerá aqui automaticamente.</div>
+      </div>
+    `;
+  } else {
+    listEl.innerHTML = `<div class="wb-session-list">` + sessions.map(s => {
+      const [stLabel, stBadge, dotCls] = wbStatusSessaoMeta(s);
+      const instSet = new Set(s.installed_ids || []);
+      const totalCat = CATALOGO.length;
+      const qtdInst = CATALOGO.filter(sw => instSet.has(sw.id)).length;
+      const qtdFalt = Math.max(0, totalCat - qtdInst);
+      const busy = s.status === "installing" || s.status === "waiting_manual" || s.status === "scanning";
+      const cardCls = !s.online ? "offline" : (s.status === "waiting_manual" ? "waiting-manual" : "");
+
+      const modelOpts = `<option value="">(Criar/detectar automaticamente: ${escapeHtml(s.machine_name || s.hardware)})</option>` +
+        MAQUINAS.map(m => `<option value="${escapeHtml(m.id)}" ${s.machine_id === m.id ? "selected" : ""}>${escapeHtml(m.nome)}</option>`).join("");
+
+      return `
+        <div class="wb-session-card ${cardCls}">
+          <div style="min-width:260px; flex:1;">
+            <div class="row" style="gap:8px; margin-bottom:4px;">
+              <strong><span class="wb-dot ${dotCls}"></span>${escapeHtml(s.hostname)}</strong>
+              <span class="badge ${stBadge}">${escapeHtml(stLabel)}</span>
+              <span class="small"><code>${escapeHtml(s.ip || "")}</code></span>
+            </div>
+            <div class="small">
+              Hardware: <strong>${escapeHtml(s.hardware || "Desconhecido")}</strong>
+              ${s.username ? ` &middot; Usuário: <code>${escapeHtml(s.username)}</code>` : ""}
+              &middot; <strong>${qtdInst}/${totalCat}</strong> instalados (${qtdFalt} faltando)
+            </div>
+            <div class="row" style="margin-top:8px; gap:8px;">
+              <span class="small">Modelo na matriz:</span>
+              <select style="height:28px; font-size:0.8rem;" onchange="vincularModeloBancada('${escapeJs(s.session_id)}', this.value)">
+                ${modelOpts}
+              </select>
+            </div>
+          </div>
+
+          <div class="row" style="gap:6px; flex-wrap:wrap;">
+            ${s.online ? `
+              <button class="btn-primary" ${busy ? "disabled" : ""} onclick="abrirModalInstalarBancada('${escapeJs(s.session_id)}', 'faltantes')">
+                <i class="fi fi-sr-play"></i> Instalar faltantes (${qtdFalt})
+              </button>
+              <button ${busy ? "disabled" : ""} onclick="abrirModalInstalarBancada('${escapeJs(s.session_id)}', 'todos')">
+                <i class="fi fi-sr-list-check"></i> Escolher softwares
+              </button>
+              <button class="btn-sm" ${busy ? "disabled" : ""} onclick="reescanearBancada('${escapeJs(s.session_id)}')" title="Re-escanear softwares já instalados neste PC">
+                <i class="fi fi-sr-refresh"></i>
+              </button>
+            ` : `
+              <button class="btn-sm" onclick="removerSessaoBancada('${escapeJs(s.session_id)}')" title="Remover da lista">
+                <i class="fi fi-sr-trash"></i> Remover
+              </button>
+            `}
+          </div>
+        </div>
+      `;
+    }).join("") + `</div>`;
+  }
+
+  renderJobBancada();
+}
+
+function renderJobBancada() {
+  const card = document.getElementById("wb-job-card");
+  if (!card) return;
+  const jobs = WORKBENCH.jobs || [];
+  let job = jobs.find(j => j.job_id === WB_ACTIVE_JOB_ID);
+  if (!job) {
+    job = jobs.find(j => ["running", "waiting_manual", "pending"].includes(j.status)) || jobs[0];
+  }
+  if (!job) {
+    card.style.display = "none";
+    return;
+  }
+  WB_ACTIVE_JOB_ID = job.job_id;
+  card.style.display = "block";
+
+  const isActive = ["running", "waiting_manual", "pending"].includes(job.status);
+  const pct = job.total ? Math.round((job.done / job.total) * 100) : 0;
+
+  document.getElementById("wb-job-title").textContent =
+    `Instalação em ${job.hostname} (${job.machine_name || "Bancada"})`;
+  document.getElementById("wb-job-meta").textContent =
+    `Início: ${job.started_at}${job.finished_at ? ` | Término: ${job.finished_at}` : ""}${job.status_final ? ` | ${job.status_final}` : ""}`;
+
+  const badge = document.getElementById("wb-job-status-badge");
+  const stMap = {
+    pending: ["Aguardando PC...", "b-resolvendo"],
+    running: ["Instalando...", "b-baixando"],
+    waiting_manual: ["Aguardando confirmação na tela", "b-manual"],
+    completed: ["Concluído", "b-ok"],
+    cancelled: ["Cancelado", "b-falha"],
+    failed: ["Falha", "b-falha"],
+  };
+  const [bLbl, bCls] = stMap[job.status] || [job.status, "b-pendente"];
+  badge.className = `badge ${bCls}`;
+  badge.textContent = bLbl;
+
+  const btnCancel = document.getElementById("wb-btn-cancel-job");
+  if (btnCancel) {
+    btnCancel.style.display = isActive ? "inline-flex" : "none";
+    btnCancel.disabled = !!job.cancel_requested;
+  }
+
+  const fill = document.getElementById("wb-job-progress-fill");
+  fill.style.width = `${pct}%`;
+  fill.className = `progress-fill ${job.status === "completed" ? "done" : (job.status === "failed" || job.status === "cancelled" ? "err" : "")}`;
+  document.getElementById("wb-job-progress-text").textContent =
+    `${job.done} / ${job.total} processados (${pct}%) · ${job.instalados} instalados · ${job.erros} erros · ${job.nao_instalados} ausentes`;
+
+  const tbody = document.getElementById("wb-job-tbody");
+  tbody.innerHTML = (job.items || []).map(it => {
+    const [lbl, cls, icon] = wbStatusItemMeta(it.status);
+    const iconHtml = icon ? `<i class="fi ${icon}"></i>` : "";
+    const extraCode = it.status === "erro" && it.exit_code ? ` (Código: ${it.exit_code})` : "";
+    return `
+      <tr>
+        <td style="font-weight:500;">${escapeHtml(it.nome)}</td>
+        <td><span class="small">${escapeHtml(it.fase || "")}</span></td>
+        <td><span class="badge ${cls}">${iconHtml}${escapeHtml(lbl)}</span></td>
+        <td><span class="small">${escapeHtml((it.motivo || "") + extraCode)}</span></td>
+      </tr>
+    `;
+  }).join("");
+
+  const logEl = document.getElementById("wb-job-log");
+  logEl.textContent = (job.logs || []).join("\n");
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+async function copiarComandoBancada() {
+  const txt = document.getElementById("wb-oneliner")?.textContent || "";
+  if (!txt) return;
+  try {
+    await navigator.clipboard.writeText(txt);
+    toast("Comando copiado! Cole no PowerShell do PC da bancada", "fi-sr-copy");
+  } catch (e) {
+    toast("Selecione e copie o comando manualmente", "fi-sr-exclamation");
+  }
+}
+
+function baixarLauncherBancada() {
+  window.location.href = "/api/workbench/launcher.bat";
+  toast("Baixando Conectar_LabSync.bat...", "fi-sr-download");
+}
+
+async function salvarLauncherBancadaSmb() {
+  const destino = document.getElementById("destino-input")?.value.trim() || "";
+  const resp = await fetch("/api/workbench/save-bat-smb", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ destino }),
+  });
+  const data = await resp.json();
+  if (data.needs_auth) {
+    abrirModalSmbAuth({ type: "workbench_save_bat" }, data.error || "");
+    return;
+  }
+  if (!resp.ok || !data.ok) {
+    toast(data.error || "Erro ao salvar .bat no Samba", "fi-sr-exclamation");
+    return;
+  }
+  toast(data.saved_smb ? `Salvo em ${data.saved_smb}` : `Salvo em ${data.saved_path}`, "fi-sr-disk");
+}
+
+async function vincularModeloBancada(sessionId, machineId) {
+  const resp = await fetch("/api/workbench/bind-machine", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: sessionId, machine_id: machineId }),
+  });
+  const data = await resp.json();
+  if (!resp.ok || !data.ok) {
+    toast(data.error || "Erro ao vincular modelo", "fi-sr-exclamation");
+    return;
+  }
+  toast("Modelo vinculado ao PC da bancada");
+}
+
+async function reescanearBancada(sessionId) {
+  const resp = await fetch("/api/workbench/rescan", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: sessionId }),
+  });
+  const data = await resp.json();
+  if (!resp.ok || !data.ok) {
+    toast(data.error || "Erro ao solicitar scan", "fi-sr-exclamation");
+    return;
+  }
+  toast("Re-escaneamento solicitado ao PC da bancada", "fi-sr-refresh");
+}
+
+async function removerSessaoBancada(sessionId) {
+  await fetch("/api/workbench/remove", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: sessionId }),
+  });
+}
+
+function abrirModalInstalarBancada(sessionId, modo = "faltantes") {
+  const sess = (WORKBENCH.sessions || []).find(s => s.session_id === sessionId);
+  if (!sess) return;
+  WB_MODAL_SESSION_ID = sessionId;
+  const instSet = new Set(sess.installed_ids || []);
+  WB_MODAL_SELECTED = new Set();
+
+  if (modo === "faltantes") {
+    CATALOGO.forEach(sw => {
+      if (!instSet.has(sw.id)) WB_MODAL_SELECTED.add(sw.id);
+    });
+    document.getElementById("wb-inst-filter").value = "faltantes";
+  } else {
+    document.getElementById("wb-inst-filter").value = "todos";
+  }
+
+  document.getElementById("wb-inst-search").value = "";
+  document.getElementById("wb-inst-skip-manual").checked = false;
+  document.getElementById("wb-inst-force").checked = false;
+  document.getElementById("wb-inst-pc-name").textContent = `${sess.hostname} (${sess.machine_name || sess.hardware})`;
+  document.getElementById("wb-inst-pc-meta").textContent =
+    `IP: ${sess.ip} | Já detectados no PC: ${instSet.size} de ${CATALOGO.length} softwares.`;
+
+  renderListaModalBancada();
+  document.getElementById("modal-wb-install").showModal();
+}
+
+function getListaFiltradaModalBancada() {
+  const sess = (WORKBENCH.sessions || []).find(s => s.session_id === WB_MODAL_SESSION_ID);
+  const instSet = new Set((sess && sess.installed_ids) || []);
+  const q = (document.getElementById("wb-inst-search")?.value || "").trim().toLowerCase();
+  const flt = document.getElementById("wb-inst-filter")?.value || "faltantes";
+
+  return CATALOGO.filter(sw => {
+    if (q && !sw.nome.toLowerCase().includes(q) && !(sw.aliases || []).some(a => a.includes(q))) return false;
+    if (flt === "faltantes" && instSet.has(sw.id)) return false;
+    if (flt === "silenciosos" && sw.fase_ps1 === "manual") return false;
+    if (flt === "manuais" && sw.fase_ps1 !== "manual") return false;
+    return true;
+  });
+}
+
+function renderListaModalBancada() {
+  const sess = (WORKBENCH.sessions || []).find(s => s.session_id === WB_MODAL_SESSION_ID);
+  const instSet = new Set((sess && sess.installed_ids) || []);
+  const lista = getListaFiltradaModalBancada();
+  const box = document.getElementById("wb-inst-list");
+  if (!box) return;
+
+  if (lista.length === 0) {
+    box.innerHTML = `<div class="small" style="padding:20px; text-align:center;">Nenhum software neste filtro.</div>`;
+  } else {
+    box.innerHTML = lista.map(sw => {
+      const checked = WB_MODAL_SELECTED.has(sw.id) ? "checked" : "";
+      const jaTem = instSet.has(sw.id);
+      const itemSt = ITEMS[sw.id] || {};
+      const temArq = ["existente", "ok"].includes(itemSt.status);
+      const faseBadge = sw.fase_ps1 === "manual"
+        ? `<span class="badge b-manual">Manual</span>`
+        : (sw.fase_ps1 === "portatil" ? `<span class="badge b-pendente">Portátil</span>` : `<span class="badge b-pendente">Silencioso</span>`);
+      const pcBadge = jaTem ? `<span class="badge b-ok">Já no PC</span>` : "";
+      const arqBadge = temArq ? `<span class="small" style="color:var(--green);">Na pasta</span>` : `<span class="small">Verificar pasta</span>`;
+      return `
+        <label class="wb-sw-row">
+          <span class="wb-sw-row-left">
+            <input type="checkbox" ${checked} onchange="toggleSoftwareModalBancada('${escapeJs(sw.id)}', this.checked)" />
+            <span>
+              <div style="font-weight:500;">${escapeHtml(sw.nome)}</div>
+              <div class="small">${escapeHtml(sw.categoria)}</div>
+            </span>
+          </span>
+          <span class="row" style="gap:6px;">
+            ${pcBadge}
+            ${faseBadge}
+            ${arqBadge}
+          </span>
+        </label>
+      `;
+    }).join("");
+  }
+  document.getElementById("wb-inst-count").textContent = `${WB_MODAL_SELECTED.size} selecionado(s)`;
+  document.getElementById("wb-btn-start-install").disabled = WB_MODAL_SELECTED.size === 0;
+}
+
+function toggleSoftwareModalBancada(swId, checked) {
+  if (checked) WB_MODAL_SELECTED.add(swId);
+  else WB_MODAL_SELECTED.delete(swId);
+  document.getElementById("wb-inst-count").textContent = `${WB_MODAL_SELECTED.size} selecionado(s)`;
+  document.getElementById("wb-btn-start-install").disabled = WB_MODAL_SELECTED.size === 0;
+}
+
+function selecionarVisiveisModalBancada(val) {
+  getListaFiltradaModalBancada().forEach(sw => {
+    if (val) WB_MODAL_SELECTED.add(sw.id);
+    else WB_MODAL_SELECTED.delete(sw.id);
+  });
+  renderListaModalBancada();
+}
+
+async function confirmarInstalacaoBancada() {
+  const ids = Array.from(WB_MODAL_SELECTED);
+  if (!WB_MODAL_SESSION_ID || ids.length === 0) return;
+  const payload = {
+    session_id: WB_MODAL_SESSION_ID,
+    ids,
+    destino: document.getElementById("destino-input")?.value.trim() || "",
+    pular_interativos: document.getElementById("wb-inst-skip-manual").checked,
+    forcar_reinstalacao: document.getElementById("wb-inst-force").checked,
+  };
+  document.getElementById("modal-wb-install").close();
+  await dispararJobBancada(payload);
+}
+
+async function dispararJobBancada(payload) {
+  const resp = await fetch("/api/workbench/start-job", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await resp.json();
+  if (data.needs_auth) {
+    abrirModalSmbAuth({ type: "workbench_install", payload }, data.error || "");
+    return;
+  }
+  if (!resp.ok || !data.ok) {
+    toast(data.error || "Erro ao iniciar instalação na bancada", "fi-sr-exclamation");
+    return;
+  }
+  WB_ACTIVE_JOB_ID = data.job.job_id;
+  toast(`Instalação iniciada em ${data.job.hostname} (${data.job.total} softwares)`, "fi-sr-play");
+  await carregarBancada();
+}
+
+async function cancelarJobBancada() {
+  if (!WB_ACTIVE_JOB_ID) return;
+  const resp = await fetch("/api/workbench/cancel-job", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ job_id: WB_ACTIVE_JOB_ID }),
+  });
+  const data = await resp.json();
+  if (!resp.ok || !data.ok) {
+    toast(data.error || "Erro ao cancelar", "fi-sr-exclamation");
+    return;
+  }
+  toast("Cancelamento solicitado (parará após o instalador atual)", "fi-sr-stop");
 }
 
 carregarEstadoInicial();
