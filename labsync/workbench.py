@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 import socket
 import tempfile
@@ -655,7 +656,9 @@ def gerar_script_bancada_ps1(server_url: str, catalogo: list[dict[str, Any]]) ->
     for idx, sw in enumerate(catalogo):
         sw_id = _ps_single_quote(sw["id"])
         nome = _ps_single_quote(sw["nome"])
-        reg = _ps_single_quote((sw.get("check_registry") or "").strip() or (sw["nome"].strip() if len(sw["nome"].strip()) >= 4 else ""))
+        custom_reg = (sw.get("check_registry") or "").strip()
+        fallback_reg = re.escape(sw["nome"].strip()) if len(sw["nome"].strip()) >= 4 else ""
+        reg = _ps_single_quote(custom_reg or fallback_reg)
         chk_path = _ps_single_quote((sw.get("check_path") or "").strip())
         if not chk_path and sw.get("fase_ps1") == "portatil":
             port = sw.get("portable") or {}

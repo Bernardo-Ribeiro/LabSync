@@ -51,6 +51,12 @@ class TestWorkbench(unittest.TestCase):
         self.assertIn("irm '%LABSYNC_URL%/bancada' | iex", bat)
         self.assertIn("-Verb RunAs", bat)
 
+        ps1_escape = gerar_script_bancada_ps1(
+            "http://192.168.10.5:8765",
+            [{"id": "npp", "nome": "Notepad++ (x64)", "check_registry": "", "check_path": ""}],
+        )
+        self.assertIn(r"reg = 'Notepad\+\+\ \(x64\)'", ps1_escape)
+
     def test_ps1_instalador_inclui_hooks_bancada(self) -> None:
         itens = self.catalogo[:3]
         ps1 = gerar_script_ps1(itens, "smb://192.168.0.10/Softwares/2027", nome_perfil="bancada_teste")
