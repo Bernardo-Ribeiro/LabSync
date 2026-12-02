@@ -20,6 +20,8 @@
   </p>
 
   <p>
+    <a href="docs/manual-labsync.html">Manual (HTML)</a> &middot;
+    <a href="docs/manual-labsync.pdf">Manual (PDF)</a> &middot;
     <a href="#recursos">Recursos</a> &middot;
     <a href="#pré-requisitos">Pré-requisitos</a> &middot;
     <a href="#configuração-para-o-seu-ambiente">Configuração</a> &middot;
@@ -104,7 +106,9 @@ python3 app.py --host 0.0.0.0 --port 8765   # permite receber relatórios das es
 ├── data/
 │   └── catalogo_softwares.json         # Catálogo de softwares (gerenciado pela interface)
 ├── docs/
-│   └── guia-instalacao.md              # Guia detalhado de uso CLI e Windows
+│   ├── manual-labsync.html             # Manual completo ilustrado (HTML único offline)
+│   ├── manual-labsync.pdf              # Versão PDF para impressão e compartilhamento
+│   └── guia-instalacao.md              # Guia rápido de uso CLI e Windows
 ├── labsync/
 │   ├── __init__.py
 │   ├── config.py                       # AppConfig (dataclass), caminhos e escrita atômica de JSON
