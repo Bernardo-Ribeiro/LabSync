@@ -18,7 +18,9 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import smb_client, software_discovery
-from .config import APP_CONFIG, MAX_UPLOAD_BYTES, OUTPUT_DIR, STATIC_DIR
+from .config import APP_CONFIG, FLEET_ADMIN_TOKEN_PATH, MAX_UPLOAD_BYTES, OUTPUT_DIR, STATIC_DIR
+from .fleet_api import handle_fleet_get, handle_fleet_post
+from .fleet_security import sign_payload, validate_server_url
 from .inventory import (
     _slug_maquina,
     aplicar_relatorio_maquina,
@@ -52,12 +54,26 @@ class RequestHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args) -> None:
         return
 
-    def _send_json(self, data: dict | list, status: int = HTTPStatus.OK) -> None:
+    def _send_security_headers(self) -> None:
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+
+    def _send_json(
+        self,
+        data: dict | list,
+        status: int = HTTPStatus.OK,
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
+        self._send_security_headers()
         self.end_headers()
         self.wfile.write(body)
 
@@ -76,7 +92,14 @@ class RequestHandler(BaseHTTPRequestHandler):
         raw = self._read_body()
         return json.loads(raw.decode("utf-8")) if raw else {}
 
-    def _send_text(self, text: str, content_type: str = "text/plain; charset=utf-8", status: int = HTTPStatus.OK, download_name: str = "") -> None:
+    def _send_text(
+        self,
+        text: str,
+        content_type: str = "text/plain; charset=utf-8",
+        status: int = HTTPStatus.OK,
+        download_name: str = "",
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
         body = text.encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", content_type)
@@ -85,16 +108,24 @@ class RequestHandler(BaseHTTPRequestHandler):
         if download_name:
             safe_name = download_name.replace('"', "").replace("\r", "").replace("\n", "")
             self.send_header("Content-Disposition", f'attachment; filename="{safe_name}"')
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
+        self._send_security_headers()
         self.end_headers()
         self.wfile.write(body)
 
     def _server_base_url(self) -> str:
         cfg_url = str(APP_CONFIG.get("server_url") or "").strip().rstrip("/")
         if cfg_url:
-            return cfg_url
+            ok_cfg, clean_cfg = validate_server_url(cfg_url)
+            if ok_cfg:
+                return clean_cfg
         host_hdr = (self.headers.get("Host") or "").strip()
         if host_hdr and not host_hdr.startswith(("127.0.0.1", "localhost", "[::1]")):
-            return f"http://{host_hdr}"
+            ok_hdr, clean_hdr = validate_server_url(f"http://{host_hdr}")
+            if ok_hdr:
+                return clean_hdr
         lan_ip = detectar_ip_rede()
         return f"http://{lan_ip}:{STATE.server_port}"
 
@@ -117,6 +148,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         "/index.html": ("index.html", "text/html; charset=utf-8"),
         "/styles.css": ("styles.css", "text/css; charset=utf-8"),
         "/app.js": ("app.js", "application/javascript; charset=utf-8"),
+        "/fleet.js": ("fleet.js", "application/javascript; charset=utf-8"),
         "/favicon.svg": ("favicon.svg", "image/svg+xml"),
         "/assets/labsync-icon.svg": ("assets/labsync-icon.svg", "image/svg+xml"),
         "/assets/labsync-icon-dark.svg": ("assets/labsync-icon-dark.svg", "image/svg+xml"),
@@ -140,6 +172,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-cache")
+            self._send_security_headers()
             self.end_headers()
             self.wfile.write(body)
             return
@@ -160,7 +193,12 @@ class RequestHandler(BaseHTTPRequestHandler):
             with STATE.lock:
                 catalogo_copy = list(STATE.catalogo)
             ps1 = gerar_script_bancada_ps1(self._server_base_url(), catalogo_copy)
-            self._send_text(ps1, content_type="text/plain; charset=utf-8")
+            sig_headers = sign_payload(
+                STATE.fleet_secret,
+                ps1.encode("utf-8"),
+                context="server->agent:GET:/bancada",
+            )
+            self._send_text(ps1, content_type="text/plain; charset=utf-8", extra_headers=sig_headers)
             return
 
         if parsed.path == "/api/workbench/launcher.bat":
@@ -262,10 +300,16 @@ class RequestHandler(BaseHTTPRequestHandler):
                 STATE.unsubscribe(q)
             return
 
+        if handle_fleet_get(self, parsed):
+            return
+
         self.send_error(HTTPStatus.NOT_FOUND)
 
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
+
+        if handle_fleet_post(self, parsed):
+            return
 
         if parsed.path == "/api/scan":
             data = self._read_json()
@@ -1119,6 +1163,7 @@ def run_server(host: str = "0.0.0.0", port: int = 8765, open_browser: bool = Tru
     if host in ("0.0.0.0", "", "::"):
         print(f"Acesso na rede (Bancada):   {lan_url}")
         print(f"Comando no PC da bancada:   irm {lan_url}/bancada | iex")
+        print(f"Token Admin TI (Frota):     {FLEET_ADMIN_TOKEN_PATH} (exigido fora de localhost)")
     else:
         print("Aviso: servidor escutando apenas localmente. Use --host 0.0.0.0 para conectar PCs da bancada.")
     print("Pressione Ctrl+C para encerrar.")
@@ -1131,4 +1176,5 @@ def run_server(host: str = "0.0.0.0", port: int = 8765, open_browser: bool = Tru
     finally:
         STATE.clear_smb_auth()
         WORKBENCH.cleanup()
+        STATE.fleet_db.close()
         server.server_close()

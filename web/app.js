@@ -130,6 +130,11 @@ function conectarSSE() {
     const d = JSON.parse(e.data || "{}");
     aplicarEstadoBancada(d);
   });
+  evt.addEventListener("fleet_update", () => {
+    if (TELA_ATUAL === "frota" && typeof carregarFrota === "function") {
+      carregarFrota(false);
+    }
+  });
 }
 
 function atualizarStatusDestino(resolvido, erro) {
@@ -1008,13 +1013,19 @@ function trocarTela(tela) {
   document.getElementById("view-downloads").style.display = tela === "downloads" ? "block" : "none";
   document.getElementById("view-maquinas").style.display = tela === "maquinas" ? "block" : "none";
   document.getElementById("view-bancada").style.display = tela === "bancada" ? "block" : "none";
+  const vf = document.getElementById("view-frota");
+  if (vf) vf.style.display = tela === "frota" ? "block" : "none";
   document.getElementById("tab-downloads").classList.toggle("active", tela === "downloads");
   document.getElementById("tab-maquinas").classList.toggle("active", tela === "maquinas");
   document.getElementById("tab-bancada").classList.toggle("active", tela === "bancada");
+  const tf = document.getElementById("tab-frota");
+  if (tf) tf.classList.toggle("active", tela === "frota");
   if (tela === "maquinas") {
     carregarMaquinas();
   } else if (tela === "bancada") {
     carregarBancada();
+  } else if (tela === "frota" && typeof carregarFrota === "function") {
+    carregarFrota(true);
   }
 }
 

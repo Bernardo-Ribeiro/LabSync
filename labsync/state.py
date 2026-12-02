@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import atexit
 import concurrent.futures
 import fnmatch
 import hashlib
@@ -22,7 +23,17 @@ from urllib.parse import unquote, urlparse
 
 from . import downloader as engine
 from . import smb_client
-from .config import APP_CONFIG, CONFIG_PADRAO, EXTENSOES_ARQUIVO
+from .config import (
+    APP_CONFIG,
+    CONFIG_PADRAO,
+    EXTENSOES_ARQUIVO,
+    FLEET_ADMIN_TOKEN_PATH,
+    FLEET_DB_PATH,
+    FLEET_SECRET_PATH,
+)
+from .fleet_db import FleetDB
+from .fleet_dispatcher import FleetWakeDispatcher
+from .fleet_security import AdminSessionManager, NonceCache, ensure_fleet_secret
 from .inventory import carregar_catalogo, carregar_maquinas, salvar_catalogo
 from .workbench import WorkbenchManager, detectar_ip_rede
 
@@ -45,6 +56,13 @@ class AppState:
         self.smb_auth: dict | None = None
         self.server_host: str = "0.0.0.0"
         self.server_port: int = 8765
+        self.fleet_db = FleetDB(FLEET_DB_PATH)
+        self.fleet_secret = ensure_fleet_secret(FLEET_SECRET_PATH)
+        cfg_admin_tok = str(APP_CONFIG.get("fleet_admin_token") or "").strip()
+        self.fleet_admin_token = cfg_admin_tok if len(cfg_admin_tok) >= 16 else ensure_fleet_secret(FLEET_ADMIN_TOKEN_PATH)
+        self.fleet_admin_sessions = AdminSessionManager()
+        self.fleet_nonce_cache = NonceCache(ttl_seconds=120)
+        self.fleet_dispatcher = FleetWakeDispatcher(self.fleet_db, self.fleet_secret)
         self._init_items()
 
     def clear_smb_auth(self) -> None:
@@ -156,6 +174,7 @@ class AppState:
 
 
 STATE = AppState()
+atexit.register(STATE.fleet_db.close)
 WORKBENCH = WorkbenchManager()
 
 

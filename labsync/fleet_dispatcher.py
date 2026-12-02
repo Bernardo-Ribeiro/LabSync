@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""Despachante de acordar (POST /wake) com assinatura HMAC-SHA256, anti-SSRF e fila controlada de concorrência."""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+from typing import Any, Callable
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+from .fleet_db import FleetDB
+from .fleet_security import (
+    DEFAULT_AGENT_PORT,
+    sign_payload,
+    validate_agent_port,
+    validate_lan_ipv4,
+)
+
+logger = logging.getLogger("labsync.fleet_dispatcher")
+
+HttpSender = Callable[[str, dict[str, str], bytes, float], tuple[bool, str]]
+WAKE_HMAC_CONTEXT = "server->agent:POST:/wake/"
+
+
+class _NoRedirectHandler(HTTPRedirectHandler):
+    """Bloqueia redirecionamentos HTTP 3xx para evitar bypass de proteção anti-SSRF."""
+
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
+        raise HTTPError(req.full_url, code, "Redirecionamento bloqueado por política anti-SSRF", headers, fp)
+
+
+_NO_REDIRECT_OPENER = build_opener(ProxyHandler({}), _NoRedirectHandler())
+
+
+def _default_http_sender(url: str, headers: dict[str, str], body: bytes, timeout: float) -> tuple[bool, str]:
+    req = Request(url, data=body, headers=headers, method="POST")
+    try:
+        with _NO_REDIRECT_OPENER.open(req, timeout=timeout) as resp:
+            raw = resp.read(4096).decode("utf-8", errors="replace")
+            if 200 <= resp.status < 300:
+                return True, raw
+            return False, f"HTTP {resp.status}: {raw[:160]}"
+    except HTTPError as exc:
+        return False, f"HTTP {exc.code}: {exc.reason}"
+    except (URLError, TimeoutError, OSError) as exc:
+        return False, f"Falha de conexão ao agente: {exc}"
+
+
+class FleetWakeDispatcher:
+    """Acorda PCs da frota sob demanda com assinatura HMAC e controle de concorrência por lote."""
+
+    def __init__(
+        self,
+        fleet_db: FleetDB,
+        secret: str,
+        http_sender: HttpSender | None = None,
+        wake_timeout: float = 8.0,
+    ) -> None:
+        self.db = fleet_db
+        self.secret = secret
+        self._sender: HttpSender = http_sender or _default_http_sender
+        self.wake_timeout = wake_timeout
+
+    def send_wake(
+        self,
+        ip_address: str,
+        agent_port: int,
+        payload: dict[str, Any],
+    ) -> tuple[bool, str]:
+        """Valida IP privado de LAN (anti-SSRF), assina com HMAC-SHA256 e envia POST /wake/."""
+        ok_ip, ip_res = validate_lan_ipv4(ip_address)
+        if not ok_ip:
+            return False, ip_res
+        ok_port, port_res = validate_agent_port(agent_port or DEFAULT_AGENT_PORT)
+        if not ok_port:
+            return False, str(port_res)
+
+        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        headers = sign_payload(self.secret, body, context=WAKE_HMAC_CONTEXT)
+        headers["Content-Type"] = "application/json; charset=utf-8"
+        url = f"http://{ip_res}:{port_res}/wake/"
+        return self._sender(url, headers, body, self.wake_timeout)
+
+    def dispatch_deployment_async(
+        self,
+        deployment_id: str,
+        server_url: str,
+        on_update: Callable[[dict[str, Any]], None] | None = None,
+    ) -> None:
+        """Dispara sinais /wake respeitando max_concurrent do deployment em thread em segundo plano."""
+        t = threading.Thread(
+            target=self._run_deployment,
+            args=(deployment_id, server_url, on_update),
+            daemon=True,
+        )
+        t.start()
+
+    def _run_deployment(
+        self,
+        deployment_id: str,
+        server_url: str,
+        on_update: Callable[[dict[str, Any]], None] | None = None,
+    ) -> None:
+        dep = self.db.get_deployment(deployment_id)
+        if not dep:
+            return
+
+        max_conc = max(1, min(20, int(dep.get("max_concurrent") or 5)))
+        sem = threading.Semaphore(max_conc)
+        threads: list[threading.Thread] = []
+
+        def _wake_one(target: dict[str, Any]) -> None:
+            mid = target["machine_id"]
+            with sem:
+                self.db.update_deployment_target(deployment_id, mid, "waking")
+                ok, msg = self.send_wake(
+                    target.get("ip_address", ""),
+                    int(target.get("agent_port") or DEFAULT_AGENT_PORT),
+                    {
+                        "action": "wake",
+                        "deployment_id": deployment_id,
+                        "machine_id": mid,
+                        "software_ids": target.get("software_ids", []),
+                        "server_url": server_url,
+                    },
+                )
+                if ok:
+                    self.db.update_deployment_target(deployment_id, mid, "running")
+                else:
+                    self.db.update_deployment_target(deployment_id, mid, "unreachable", error=msg)
+                if on_update:
+                    updated = self.db.get_deployment(deployment_id)
+                    if updated:
+                        on_update(updated)
+
+        for target in dep.get("targets", []):
+            if target.get("status") != "queued":
+                continue
+            th = threading.Thread(target=_wake_one, args=(target,), daemon=True)
+            threads.append(th)
+            th.start()
+
+        for th in threads:
+            th.join()
