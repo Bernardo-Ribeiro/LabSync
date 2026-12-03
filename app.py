@@ -52,6 +52,12 @@ def main() -> None:
     parser.add_argument("--host", default="0.0.0.0", help="Endereço de escuta (padrão: 0.0.0.0 para aceitar PCs da bancada na rede)")
     parser.add_argument("--port", type=int, default=8765, help="Porta HTTP (padrão: 8765)")
     parser.add_argument("--no-browser", action="store_true", help="Não abrir navegador automaticamente")
+    parser.add_argument(
+        "--trust-proxy",
+        action="store_true",
+        default=None,
+        help="Ativa modo proxy reverso confiável (Apache em localhost: lê X-Forwarded-For/Proto e exige token na aba Frota)",
+    )
     parser.add_argument("--debug", action="store_true", help="Ativa logs detalhados no terminal")
     args = parser.parse_args()
 
@@ -59,7 +65,12 @@ def main() -> None:
         level=logging.DEBUG if args.debug else logging.WARNING,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
-    run_server(host=args.host, port=args.port, open_browser=not args.no_browser)
+    run_server(
+        host=args.host,
+        port=args.port,
+        open_browser=not args.no_browser,
+        trust_proxy=args.trust_proxy,
+    )
 
 
 if __name__ == "__main__":

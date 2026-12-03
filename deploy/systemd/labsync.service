@@ -1,0 +1,26 @@
+[Unit]
+Description=LabSync — Servidor Web de Automação de Softwares e Gestão de Frota
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=labsync
+Group=labsync
+WorkingDirectory=/opt/labsync
+ExecStart=/usr/bin/python3 /opt/labsync/app.py --host 127.0.0.1 --port 8765 --no-browser --trust-proxy
+Restart=on-failure
+RestartSec=3
+UMask=0027
+
+# Hardening básico compatível com escrita em /opt/labsync/data, /opt/labsync/output e smbclient
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/labsync
+
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

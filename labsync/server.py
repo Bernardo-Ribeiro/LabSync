@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import queue
@@ -20,7 +21,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from . import smb_client, software_discovery
 from .config import APP_CONFIG, FLEET_ADMIN_TOKEN_PATH, MAX_UPLOAD_BYTES, OUTPUT_DIR, STATIC_DIR
 from .fleet_api import handle_fleet_get, handle_fleet_post
-from .fleet_security import sign_payload, validate_server_url
+from .fleet_security import is_loopback_ip, sign_payload, validate_server_url
 from .inventory import (
     _slug_maquina,
     aplicar_relatorio_maquina,
@@ -115,6 +116,36 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _is_trusted_proxy_request(self) -> bool:
+        if not STATE.trust_proxy:
+            return False
+        peer_ip = (self.client_address[0] if self.client_address else "") or ""
+        return is_loopback_ip(peer_ip)
+
+    def _client_ip(self) -> str:
+        peer_ip = (self.client_address[0] if self.client_address else "") or ""
+        if self._is_trusted_proxy_request():
+            xff = (self.headers.get("X-Forwarded-For") or "").strip()
+            if xff:
+                # Usa o último IP anexado pelo proxy reverso local (imune a X-Forwarded-For forjado pelo cliente)
+                candidate = xff.split(",")[-1].strip()
+                if candidate.startswith("::ffff:"):
+                    candidate = candidate[7:]
+                try:
+                    return str(ipaddress.ip_address(candidate))
+                except ValueError:
+                    pass
+        return peer_ip
+
+    def _request_scheme(self) -> str:
+        if self._is_trusted_proxy_request():
+            xfp = (self.headers.get("X-Forwarded-Proto") or "").strip().lower()
+            if xfp:
+                proto = xfp.split(",")[-1].strip()
+                if proto in ("http", "https"):
+                    return proto
+        return "http"
+
     def _server_base_url(self) -> str:
         cfg_url = str(APP_CONFIG.get("server_url") or "").strip().rstrip("/")
         if cfg_url:
@@ -123,7 +154,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return clean_cfg
         host_hdr = (self.headers.get("Host") or "").strip()
         if host_hdr and not host_hdr.startswith(("127.0.0.1", "localhost", "[::1]")):
-            ok_hdr, clean_hdr = validate_server_url(f"http://{host_hdr}")
+            scheme = self._request_scheme()
+            ok_hdr, clean_hdr = validate_server_url(f"{scheme}://{host_hdr}")
             if ok_hdr:
                 return clean_hdr
         lan_ip = detectar_ip_rede()
@@ -132,7 +164,7 @@ class RequestHandler(BaseHTTPRequestHandler):
     def _workbench_snapshot_payload(self) -> dict[str, Any]:
         snap = WORKBENCH.snapshot()
         lan_ip = detectar_ip_rede()
-        is_exposed = STATE.server_host not in ("127.0.0.1", "localhost", "::1")
+        is_exposed = STATE.trust_proxy or STATE.server_host not in ("127.0.0.1", "localhost", "::1")
         snap["server_url"] = self._server_base_url()
         snap["lan_ip"] = lan_ip
         snap["port"] = STATE.server_port
@@ -279,8 +311,10 @@ class RequestHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/events":
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Cache-Control", "no-cache, no-transform")
             self.send_header("Connection", "keep-alive")
+            self.send_header("X-Accel-Buffering", "no")
+            self._send_security_headers()
             self.end_headers()
             q = STATE.subscribe()
             try:
@@ -852,7 +886,7 @@ class RequestHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/api/workbench/register":
             data = self._read_json()
-            client_ip = self.client_address[0] if self.client_address else ""
+            client_ip = self._client_ip()
             with STATE.lock:
                 sess = WORKBENCH.register_session(data, client_ip, STATE.maquinas_data, STATE.catalogo)
                 if sess.get("machine_id") and sess.get("installed_ids"):
@@ -1148,24 +1182,37 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_error(HTTPStatus.NOT_FOUND)
 
 
-def run_server(host: str = "0.0.0.0", port: int = 8765, open_browser: bool = True) -> None:
+def run_server(
+    host: str = "0.0.0.0",
+    port: int = 8765,
+    open_browser: bool = True,
+    trust_proxy: bool | None = None,
+) -> None:
     """Inicia o servidor HTTP local/LAN com suporte a múltiplas threads e encerramento limpo."""
     STATIC_DIR.mkdir(parents=True, exist_ok=True)
     STATE.server_host = host
     STATE.server_port = port
+    if trust_proxy is not None:
+        STATE.trust_proxy = bool(trust_proxy)
     server = ThreadingHTTPServer((host, port), RequestHandler)
     local_host = "127.0.0.1" if host in ("0.0.0.0", "", "::") else host
     local_url = f"http://{local_host}:{port}"
     lan_ip = detectar_ip_rede()
     lan_url = f"http://{lan_ip}:{port}"
-    logger.info("Interface Web iniciada em %s (rede: %s)", local_url, lan_url)
+    logger.info("Interface Web iniciada em %s (rede: %s, trust_proxy=%s)", local_url, lan_url, STATE.trust_proxy)
     print(f"Interface Web local:        {local_url}")
-    if host in ("0.0.0.0", "", "::"):
+    if STATE.trust_proxy:
+        cfg_url = str(APP_CONFIG.get("server_url") or "").strip().rstrip("/")
+        print(f"Modo Proxy Reverso:         ATIVO (X-Forwarded-For/Proto confiáveis de localhost)")
+        if cfg_url:
+            print(f"URL externa (Apache):       {cfg_url}")
+        print(f"Token Admin TI (Frota):     {FLEET_ADMIN_TOKEN_PATH} (obrigatório em todas as sessões)")
+    elif host in ("0.0.0.0", "", "::"):
         print(f"Acesso na rede (Bancada):   {lan_url}")
         print(f"Comando no PC da bancada:   irm {lan_url}/bancada | iex")
         print(f"Token Admin TI (Frota):     {FLEET_ADMIN_TOKEN_PATH} (exigido fora de localhost)")
     else:
-        print("Aviso: servidor escutando apenas localmente. Use --host 0.0.0.0 para conectar PCs da bancada.")
+        print("Aviso: servidor escutando apenas localmente. Use --host 0.0.0.0 ou --trust-proxy atrás do Apache.")
     print("Pressione Ctrl+C para encerrar.")
     if open_browser:
         threading.Timer(0.6, lambda: webbrowser.open(local_url)).start()

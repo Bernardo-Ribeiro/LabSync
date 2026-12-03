@@ -14,9 +14,10 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from labsync.config import APP_CONFIG
 from labsync.fleet_db import FleetDB
 from labsync.fleet_dispatcher import WAKE_HMAC_CONTEXT, FleetWakeDispatcher
-from labsync.fleet_security import NonceCache, sign_payload, verify_payload
+from labsync.fleet_security import AdminSessionManager, NonceCache, sign_payload, verify_payload
 from labsync.fleet_windows_service import (
     gerar_agente_servico_ps1,
     gerar_desinstalador_servico_bat,
@@ -94,6 +95,170 @@ class TestFleetServiceAndAPI(unittest.TestCase):
         bat_uninst = gerar_desinstalador_servico_bat()
         self.assertIn("Unregister-ScheduledTask", bat_uninst)
         self.assertIn("Remove-NetFirewallRule", bat_uninst)
+        self.assertIn("SecurityProtocolType]::Tls12", ps1)
+        self.assertIn("RawContentStream", ps1)
+
+    def test_windows_service_https_dns_and_explicit_firewall_ip(self) -> None:
+        # Domínio DNS sem firewall_ip deve resolver IPv4 em tempo de instalação no Windows
+        bat_dns = gerar_instalador_servico_bat(
+            server_url="https://labsync.campus.local",
+            fleet_secret="b" * 64,
+            agent_port=8766,
+        )
+        self.assertIn("GetHostAddresses('labsync.campus.local')", bat_dns)
+        self.assertIn("-RemoteAddress $ips", bat_dns)
+
+        # Domínio DNS com firewall_ip explícito usa o IPv4 privado diretamente
+        bat_ip = gerar_instalador_servico_bat(
+            server_url="https://labsync.campus.local",
+            fleet_secret="b" * 64,
+            agent_port=8766,
+            firewall_ip="192.168.10.5",
+        )
+        self.assertIn("-RemoteAddress '192.168.10.5'", bat_ip)
+        self.assertNotIn("GetHostAddresses", bat_ip)
+
+        # firewall_ip público ou inválido deve ser rejeitado
+        with self.assertRaises(ValueError):
+            gerar_instalador_servico_bat(
+                server_url="https://labsync.campus.local",
+                fleet_secret="b" * 64,
+                firewall_ip="8.8.8.8",
+            )
+
+    def test_reverse_proxy_https_disables_loopback_bypass_and_validates_headers(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            old_db = STATE.fleet_db
+            old_secret = STATE.fleet_secret
+            old_disp = STATE.fleet_dispatcher
+            old_trust = STATE.trust_proxy
+            old_host = STATE.server_host
+            old_token = STATE.fleet_admin_token
+            old_sessions = STATE.fleet_admin_sessions
+            old_cfg_url = APP_CONFIG.get("server_url")
+            old_cfg_ip = APP_CONFIG.get("server_ip")
+
+            test_db = FleetDB(Path(td) / "fleet.db")
+            test_secret = "c" * 64
+            test_admin_token = "d" * 32
+            STATE.fleet_db = test_db
+            STATE.fleet_secret = test_secret
+            STATE.fleet_dispatcher = FleetWakeDispatcher(test_db, test_secret)
+            STATE.trust_proxy = True
+            STATE.server_host = "127.0.0.1"
+            STATE.fleet_admin_token = test_admin_token
+            STATE.fleet_admin_sessions = AdminSessionManager()
+            APP_CONFIG["server_url"] = ""
+            APP_CONFIG["server_ip"] = ""
+
+            server = ThreadingHTTPServer(("127.0.0.1", 0), RequestHandler)
+            port = server.server_address[1]
+            base = f"http://127.0.0.1:{port}"
+            th = threading.Thread(target=server.serve_forever, daemon=True)
+            th.start()
+            try:
+                proxy_hdrs = {
+                    "Host": "labsync.campus.local",
+                    "X-Forwarded-Proto": "https",
+                    "X-Forwarded-For": "127.0.0.1, 10.50.1.99",
+                }
+
+                # 1. Mesmo vindo de 127.0.0.1, trust_proxy=True bloqueia acesso sem autenticação
+                req_unauth = Request(f"{base}/api/fleet/locations", headers=proxy_hdrs)
+                with self.assertRaises(HTTPError) as ctx_unauth:
+                    urlopen(req_unauth)
+                self.assertEqual(ctx_unauth.exception.code, 401)
+                ctx_unauth.exception.close()
+
+                with urlopen(Request(f"{base}/api/fleet/admin/status", headers=proxy_hdrs)) as r:
+                    st = json.loads(r.read().decode())
+                    self.assertFalse(st["authenticated"])
+                    self.assertFalse(st["local_access"])
+                    self.assertTrue(st["requires_login"])
+
+                # 2. Origin http:// em requisição HTTPS deve ser bloqueado (403)
+                req_downgrade = Request(
+                    f"{base}/api/fleet/admin/login",
+                    data=json.dumps({"token": test_admin_token}).encode(),
+                    headers={
+                        **proxy_hdrs,
+                        "Content-Type": "application/json",
+                        "Origin": "http://labsync.campus.local",
+                        "X-LabSync-UI": "1",
+                    },
+                    method="POST",
+                )
+                with self.assertRaises(HTTPError) as ctx_down:
+                    urlopen(req_downgrade)
+                self.assertEqual(ctx_down.exception.code, 403)
+                ctx_down.exception.close()
+
+                # 3. Login HTTPS válido define cookie Secure e registra o último salto do X-Forwarded-For na auditoria
+                req_login = Request(
+                    f"{base}/api/fleet/admin/login",
+                    data=json.dumps({"token": test_admin_token}).encode(),
+                    headers={
+                        **proxy_hdrs,
+                        "Content-Type": "application/json",
+                        "Origin": "https://labsync.campus.local",
+                        "X-LabSync-UI": "1",
+                    },
+                    method="POST",
+                )
+                with urlopen(req_login) as r:
+                    set_cookie = r.headers.get("Set-Cookie", "")
+                    self.assertIn("HttpOnly", set_cookie)
+                    self.assertIn("SameSite=Strict", set_cookie)
+                    self.assertIn("Secure", set_cookie)
+                    cookie_pair = set_cookie.split(";", 1)[0]
+
+                audit = test_db.list_audit_logs(limit=5)
+                self.assertTrue(audit)
+                self.assertEqual(audit[0]["action"], "admin_login_ok")
+                self.assertEqual(audit[0]["source_ip"], "10.50.1.99")
+
+                # 4. Com cookie autenticado, kit do agente usa https://labsync.campus.local e DNS no firewall
+                req_kit = Request(
+                    f"{base}/api/fleet/agent-kit",
+                    data=b"{}",
+                    headers={
+                        **proxy_hdrs,
+                        "Content-Type": "application/json",
+                        "Origin": "https://labsync.campus.local",
+                        "X-LabSync-UI": "1",
+                        "Cookie": cookie_pair,
+                    },
+                    method="POST",
+                )
+                with urlopen(req_kit) as r:
+                    kit = json.loads(r.read().decode())
+                    self.assertEqual(kit["server_url"], "https://labsync.campus.local")
+                    self.assertIn("GetHostAddresses('labsync.campus.local')", kit["install_bat"])
+
+                # 5. Estado da bancada reporta URL HTTPS e exposição em rede ativa mesmo escutando em 127.0.0.1
+                with urlopen(Request(f"{base}/api/workbench/state", headers=proxy_hdrs)) as r:
+                    wb = json.loads(r.read().decode())
+                    self.assertEqual(wb["server_url"], "https://labsync.campus.local")
+                    self.assertTrue(wb["is_network_exposed"])
+            finally:
+                server.shutdown()
+                server.server_close()
+                test_db.close()
+                STATE.fleet_db = old_db
+                STATE.fleet_secret = old_secret
+                STATE.fleet_dispatcher = old_disp
+                STATE.trust_proxy = old_trust
+                STATE.server_host = old_host
+                STATE.fleet_admin_token = old_token
+                STATE.fleet_admin_sessions = old_sessions
+                if old_cfg_url is None:
+                    APP_CONFIG.pop("server_url", None)
+                else:
+                    APP_CONFIG["server_url"] = old_cfg_url
+                if old_cfg_ip is None:
+                    APP_CONFIG.pop("server_ip", None)
+                else:
+                    APP_CONFIG["server_ip"] = old_cfg_ip
 
     def test_wake_dispatcher_blocks_ssrf_and_signs_valid_lan_request(self) -> None:
         with tempfile.TemporaryDirectory() as td:

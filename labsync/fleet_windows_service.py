@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
 import re
 from typing import Any
@@ -14,6 +15,7 @@ from .fleet_security import (
     DEFAULT_AGENT_PORT,
     validate_agent_port,
     validate_fleet_secret,
+    validate_lan_ipv4,
     validate_server_url,
 )
 
@@ -87,6 +89,7 @@ def gerar_agente_servico_ps1(
         '$SecretPath = "C:\\ProgramData\\LabSync\\fleet.secret"',
         '$LogPath = "C:\\ProgramData\\LabSync\\agent.log"',
         '$ErrorActionPreference = "Continue"',
+        'try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}',
         "",
         "function Write-AgentLog {",
         "    param([string]$Msg)",
@@ -259,7 +262,15 @@ def gerar_agente_servico_ps1(
         '        $tsHdr = [string]($resp.Headers["X-LabSync-Timestamp"])',
         '        $nonceHdr = [string]($resp.Headers["X-LabSync-Nonce"])',
         '        $sigHdr = [string]($resp.Headers["X-LabSync-Signature"])',
-        "        $scriptBytes = [System.Text.Encoding]::UTF8.GetBytes([string]$resp.Content)",
+        "        if ($resp.RawContentStream -and $resp.RawContentStream.Length -gt 0) {",
+        "            $resp.RawContentStream.Position = 0",
+        "            $msResp = New-Object System.IO.MemoryStream",
+        "            $resp.RawContentStream.CopyTo($msResp)",
+        "            $scriptBytes = $msResp.ToArray()",
+        "            $msResp.Dispose()",
+        "        } else {",
+        "            $scriptBytes = [System.Text.Encoding]::UTF8.GetBytes([string]$resp.Content)",
+        "        }",
         '        if (-not (Test-SignedHeaders -Context "server->agent:GET:/bancada" -TsHdr $tsHdr -NonceHdr $nonceHdr -SigHdr $sigHdr -BodyBytes $scriptBytes)) {',
         '            Write-AgentLog "ALERTA DE SEGURANCA: assinatura HMAC de /bancada invalida ou ausente. Execucao bloqueada."',
         "            return",
@@ -366,12 +377,14 @@ def gerar_instalador_servico_bat(
     server_url: str,
     fleet_secret: str,
     agent_port: int = DEFAULT_AGENT_PORT,
+    firewall_ip: str = "",
 ) -> str:
     """
     Gera o instalador .bat para rodar 1 vez na imagem Windows (ou em máquinas já existentes):
     - Trava as ACLs NTFS de C:\\ProgramData\\LabSync com SIDs universais (SYSTEM e Administradores) ANTES de gravar segredos.
     - Grava o segredo HMAC via variável de ambiente temporária (sem vazar na linha de comando do PowerShell).
-    - Abre a porta TCP do agente no Firewall do Windows SOMENTE para o IP do servidor LabSync.
+    - Abre a porta TCP do agente no Firewall do Windows SOMENTE para o IP do servidor LabSync
+      (usando `firewall_ip`, o próprio IPv4 da URL ou resolução DNS em tempo de instalação quando a URL usa domínio).
     - Registra tarefa residente NT AUTHORITY\\SYSTEM iniciada automaticamente no boot.
     """
     ok_url, base_url = validate_server_url(server_url)
@@ -387,6 +400,41 @@ def gerar_instalador_servico_bat(
     parsed = urlparse(base_url)
     server_host = parsed.hostname or "127.0.0.1"
     port = int(port_v)
+
+    explicit_ip = (firewall_ip or "").strip()
+    resolved_literal_ip = ""
+    if explicit_ip:
+        ok_fw, fw_res = validate_lan_ipv4(explicit_ip)
+        if not ok_fw:
+            raise ValueError(fw_res)
+        resolved_literal_ip = fw_res
+    else:
+        try:
+            ipaddress.IPv4Address(server_host)
+            resolved_literal_ip = server_host
+        except ValueError:
+            resolved_literal_ip = ""
+
+    if resolved_literal_ip:
+        fw_label = resolved_literal_ip
+        fw_cmd = (
+            f'powershell -NoProfile -ExecutionPolicy Bypass -Command "'
+            f"Remove-NetFirewallRule -DisplayName 'LabSync Agent Wake' -ErrorAction SilentlyContinue; "
+            f"New-NetFirewallRule -DisplayName 'LabSync Agent Wake' -Direction Inbound -Action Allow "
+            f"-Protocol TCP -LocalPort {port} -RemoteAddress '{resolved_literal_ip}' | Out-Null\""
+        )
+    else:
+        fw_label = f"IP resolvido de {server_host}"
+        fw_cmd = (
+            f'powershell -NoProfile -ExecutionPolicy Bypass -Command "'
+            f"$ips = @([System.Net.Dns]::GetHostAddresses('{server_host}') | "
+            f"Where-Object {{ $_.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork }} | "
+            f"ForEach-Object {{ $_.IPAddressToString }} | Select-Object -Unique); "
+            f"if (-not $ips) {{ Write-Error 'Nao foi possivel resolver o IPv4 de {server_host} para o Firewall.'; exit 1 }}; "
+            f"Remove-NetFirewallRule -DisplayName 'LabSync Agent Wake' -ErrorAction SilentlyContinue; "
+            f"New-NetFirewallRule -DisplayName 'LabSync Agent Wake' -Direction Inbound -Action Allow "
+            f"-Protocol TCP -LocalPort {port} -RemoteAddress $ips | Out-Null\""
+        )
 
     linhas = [
         "@echo off",
@@ -418,8 +466,13 @@ def gerar_instalador_servico_bat(
         'icacls "%INSTALL_DIR%\\LabSyncAgent.ps1" /inheritance:r /grant:r "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" >nul',
         'icacls "%INSTALL_DIR%\\fleet.secret" /inheritance:r /grant:r "*S-1-5-18:(F)" "*S-1-5-32-544:(F)" >nul',
         "",
-        f"echo [3/4] Configurando Firewall do Windows (TCP {port} restrita a {server_host})...",
-        f'powershell -NoProfile -ExecutionPolicy Bypass -Command "Remove-NetFirewallRule -DisplayName \'LabSync Agent Wake\' -ErrorAction SilentlyContinue; New-NetFirewallRule -DisplayName \'LabSync Agent Wake\' -Direction Inbound -Action Allow -Protocol TCP -LocalPort {port} -RemoteAddress \'{server_host}\' | Out-Null"',
+        f"echo [3/4] Configurando Firewall do Windows (TCP {port} restrita a {fw_label})...",
+        fw_cmd,
+        "if %errorlevel% neq 0 (",
+        "    echo ERRO ao configurar regra de Firewall do Windows. Verifique a resolucao DNS ou informe server_ip no config.local.json.",
+        "    pause",
+        "    exit /b 1",
+        ")",
         "",
         "echo [4/4] Registrando servico de inicializacao (NT AUTHORITY\\SYSTEM)...",
         'powershell -NoProfile -ExecutionPolicy Bypass -Command "'

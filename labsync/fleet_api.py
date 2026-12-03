@@ -11,6 +11,7 @@ from http.cookies import SimpleCookie
 from typing import Any
 from urllib.parse import ParseResult, parse_qs, urlparse
 
+from .config import APP_CONFIG
 from .fleet_security import (
     DEFAULT_AGENT_PORT,
     is_loopback_ip,
@@ -33,7 +34,15 @@ def _first_q(qs: dict[str, list[str]], key: str, default: str = "") -> str:
 
 
 def _client_ip(handler: Any) -> str:
+    if hasattr(handler, "_client_ip"):
+        return str(handler._client_ip() or "")
     return (handler.client_address[0] if handler.client_address else "") or ""
+
+
+def _is_https_request(handler: Any) -> bool:
+    if hasattr(handler, "_request_scheme"):
+        return handler._request_scheme() == "https"
+    return False
 
 
 def _read_session_cookie(handler: Any) -> str:
@@ -52,8 +61,9 @@ def _read_session_cookie(handler: Any) -> str:
 def _is_admin_authenticated(handler: Any) -> tuple[bool, bool]:
     """
     Retorna (authorized, is_local_bypass).
-    - Acesso local (127.0.0.1 / ::1): permitido para o operador na máquina do servidor (ainda sujeito a anti-CSRF em POST).
-    - Acesso via rede (LAN): exige sessão autenticada (cookie HttpOnly SameSite=Strict) ou header X-LabSync-Admin-Token.
+    - Acesso local direto (127.0.0.1 / ::1) SEM proxy reverso: permitido para o operador na máquina do servidor.
+    - Acesso via rede (LAN) ou atrás de proxy reverso (STATE.trust_proxy=True): exige sessão autenticada
+      (cookie HttpOnly SameSite=Strict) ou header X-LabSync-Admin-Token.
     """
     src_ip = _client_ip(handler)
     hdr_tok = (handler.headers.get("X-LabSync-Admin-Token") or "").strip()
@@ -62,7 +72,7 @@ def _is_admin_authenticated(handler: Any) -> tuple[bool, bool]:
     sid = _read_session_cookie(handler)
     if sid and STATE.fleet_admin_sessions.is_valid(sid):
         return True, False
-    if is_loopback_ip(src_ip):
+    if not STATE.trust_proxy and is_loopback_ip(src_ip):
         return True, True
     return False, False
 
@@ -80,6 +90,8 @@ def _verify_csrf_for_post(handler: Any) -> tuple[bool, str]:
         org_host = (parsed_org.netloc or "").strip().lower()
         if host_hdr and org_host != host_hdr:
             return False, "Origem HTTP não autorizada (proteção anti-CSRF)."
+        if _is_https_request(handler) and (parsed_org.scheme or "").lower() != "https":
+            return False, "Origem HTTP insegura bloqueada em sessão HTTPS (proteção anti-CSRF)."
     elif origin == "null":
         return False, "Origem nula não autorizada (proteção anti-CSRF)."
 
@@ -293,7 +305,8 @@ def handle_fleet_post(handler: Any, parsed: ParseResult) -> bool:
             return True
         sid = STATE.fleet_admin_sessions.create_session()
         db.record_audit("operador", "admin_login_ok", "auth", "fleet", "sessão criada", src_ip)
-        cookie_val = f"{ADMIN_COOKIE_NAME}={sid}; HttpOnly; SameSite=Strict; Path=/api/fleet; Max-Age=28800"
+        secure_attr = "; Secure" if _is_https_request(handler) else ""
+        cookie_val = f"{ADMIN_COOKIE_NAME}={sid}; HttpOnly; SameSite=Strict{secure_attr}; Path=/api/fleet; Max-Age=28800"
         handler._send_json({"ok": True, "authenticated": True}, extra_headers={"Set-Cookie": cookie_val})
         return True
 
@@ -305,7 +318,8 @@ def handle_fleet_post(handler: Any, parsed: ParseResult) -> bool:
         sid = _read_session_cookie(handler)
         if sid:
             STATE.fleet_admin_sessions.revoke(sid)
-        cookie_clear = f"{ADMIN_COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/api/fleet; Max-Age=0"
+        secure_attr = "; Secure" if _is_https_request(handler) else ""
+        cookie_clear = f"{ADMIN_COOKIE_NAME}=; HttpOnly; SameSite=Strict{secure_attr}; Path=/api/fleet; Max-Age=0"
         handler._send_json({"ok": True}, extra_headers={"Set-Cookie": cookie_clear})
         return True
 
@@ -358,9 +372,15 @@ def handle_fleet_post(handler: Any, parsed: ParseResult) -> bool:
         agent_port = int(port_v) if ok_p else DEFAULT_AGENT_PORT
         with STATE.lock:
             catalogo = list(STATE.catalogo)
+        firewall_ip = str(APP_CONFIG.get("server_ip") or "").strip()
         try:
             agent_ps1 = gerar_agente_servico_ps1(server_url, catalogo, agent_port=agent_port)
-            install_bat = gerar_instalador_servico_bat(server_url, STATE.fleet_secret, agent_port=agent_port)
+            install_bat = gerar_instalador_servico_bat(
+                server_url,
+                STATE.fleet_secret,
+                agent_port=agent_port,
+                firewall_ip=firewall_ip,
+            )
             uninstall_bat = gerar_desinstalador_servico_bat()
         except ValueError as exc:
             handler._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)

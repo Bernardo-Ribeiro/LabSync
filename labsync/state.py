@@ -56,6 +56,7 @@ class AppState:
         self.smb_auth: dict | None = None
         self.server_host: str = "0.0.0.0"
         self.server_port: int = 8765
+        self.trust_proxy: bool = bool(APP_CONFIG.get("trust_proxy", False))
         self.fleet_db = FleetDB(FLEET_DB_PATH)
         self.fleet_secret = ensure_fleet_secret(FLEET_SECRET_PATH)
         cfg_admin_tok = str(APP_CONFIG.get("fleet_admin_token") or "").strip()

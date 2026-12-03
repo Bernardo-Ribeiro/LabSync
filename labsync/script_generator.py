@@ -68,6 +68,7 @@ def gerar_script_ps1(
         ")",
         "",
         '$ErrorActionPreference = "Continue"',
+        'try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}',
         '$env:SEE_MASK_NOZONECHECKS = "1"',
         '$InicioExecucao = Get-Date',
         '$script:StatusFinal = "Interrompido pelo usuário (Ctrl+C) ou encerramento forçado"',
