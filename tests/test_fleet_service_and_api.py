@@ -102,7 +102,8 @@ class TestFleetServiceAndAPI(unittest.TestCase):
         self.assertIn("Unregister-ScheduledTask", bat_uninst)
         self.assertIn("Remove-NetFirewallRule", bat_uninst)
         self.assertIn("SecurityProtocolType]::Tls12", ps1)
-        self.assertIn("RawContentStream", ps1)
+        self.assertIn("HttpWebRequest", ps1)
+        self.assertIn("GetResponseStream", ps1)
         # Não envolve ConvertFrom-Json em @(...) (bug de array aninhado no PowerShell 5.1)
         self.assertNotIn("@([System.Text.Encoding]::UTF8.GetString", ps1)
         self.assertIn("Registry::HKEY_USERS\\*\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall", ps1)
@@ -442,6 +443,60 @@ class TestFleetServiceAndAPI(unittest.TestCase):
                 self.assertEqual(synced["installed_count"], 2)
                 det = test_db.resolve_effective_softwares(synced["machine_id"])
                 self.assertEqual(det["installed_ids"], ["git", "vscode"])
+
+                # 4b. Pré-verificação de deploy detecta falta de instalador na pasta e bloqueia deploy sem instalador
+                test_db.set_location_softwares("global", {"git": "include", "7zip": "include"})
+                empty_inst_dir = Path(td) / "instaladores_vazios"
+                empty_inst_dir.mkdir()
+                req_prev = Request(
+                    f"{base}/api/fleet/deploy-preview",
+                    data=json.dumps(
+                        {
+                            "scope_type": "room",
+                            "scope_id": room["id"],
+                            "destino": str(empty_inst_dir),
+                        }
+                    ).encode(),
+                    headers=ui_hdrs,
+                    method="POST",
+                )
+                with urlopen(req_prev) as r:
+                    prev = json.loads(r.read().decode())
+                    self.assertTrue(prev["ok"])
+                    self.assertEqual(prev["summary"]["available_count"], 0)
+                    self.assertEqual(prev["summary"]["unavailable_count"], 1)
+                    self.assertEqual(prev["softwares"][0]["id"], "7zip")
+                    self.assertFalse(prev["softwares"][0]["available"])
+
+                req_dep_block = Request(
+                    f"{base}/api/fleet/deploy",
+                    data=json.dumps(
+                        {
+                            "scope_type": "room",
+                            "scope_id": room["id"],
+                            "software_ids": ["7zip"],
+                            "destino": str(empty_inst_dir),
+                        }
+                    ).encode(),
+                    headers=ui_hdrs,
+                    method="POST",
+                )
+                with self.assertRaises(HTTPError) as ctx_dep:
+                    urlopen(req_dep_block)
+                self.assertEqual(ctx_dep.exception.code, 400)
+                err_payload = json.loads(ctx_dep.exception.read().decode())
+                self.assertIn("instalador disponível", err_payload["error"].lower())
+                ctx_dep.exception.close()
+
+                # 4c. Limpeza do histórico de implantações via POST /api/fleet/deployments/clear
+                test_db.create_deployment("Teste Limpeza", "room", room["id"], [(synced["machine_id"], ["git"])])
+                self.assertEqual(len(test_db.list_deployments(limit=10)), 1)
+                req_clr = Request(f"{base}/api/fleet/deployments/clear", data=b"{}", headers=ui_hdrs, method="POST")
+                with urlopen(req_clr) as r:
+                    clr = json.loads(r.read().decode())
+                    self.assertTrue(clr["ok"])
+                    self.assertEqual(clr["removed"], 1)
+                self.assertEqual(test_db.list_deployments(limit=10), [])
 
                 # 5. GET /api/fleet/agent-kit é bloqueado (405); apenas POST autenticado retorna o kit
                 with self.assertRaises(HTTPError) as ctx_kit_get:

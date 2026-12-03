@@ -213,6 +213,24 @@ class TestFleetDB(unittest.TestCase):
         self.assertEqual(in_205["total"], 2)
         self.assertEqual(in_205["items"][0]["location_path"], "Bloco A › 2º Andar › Lab 205")
 
+    def test_deployment_history_auto_pruning_and_clear(self) -> None:
+        from labsync.fleet_db import MAX_DEPLOYMENT_HISTORY
+
+        m = self.db.upsert_machine({"hostname": "LAB-HIST-01", "ip_address": "10.0.0.50"})
+        total_created = MAX_DEPLOYMENT_HISTORY + 8
+        for i in range(total_created):
+            self.db.create_deployment(f"Deploy #{i + 1}", "machines", "custom", [(m["id"], ["git"])])
+
+        listed = self.db.list_deployments(limit=MAX_DEPLOYMENT_HISTORY)
+        self.assertEqual(len(listed), MAX_DEPLOYMENT_HISTORY)
+        # Mais recente primeiro; os 8 mais antigos foram podados automaticamente
+        self.assertEqual(listed[0]["name"], f"Deploy #{total_created}")
+        self.assertEqual(listed[-1]["name"], "Deploy #9")
+
+        removed = self.db.clear_deployments()
+        self.assertEqual(removed, MAX_DEPLOYMENT_HISTORY)
+        self.assertEqual(self.db.list_deployments(limit=10), [])
+
 
 if __name__ == "__main__":
     unittest.main()

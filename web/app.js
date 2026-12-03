@@ -492,6 +492,8 @@ async function enviarAuthSmb() {
       await salvarLauncherBancadaSmb();
     } else if (acao && acao.type === "workbench_only") {
       await verificarDestino();
+    } else if (acao && acao.type === "fleet_deploy_preview" && typeof recarregarModalDeployFrota === "function") {
+      await recarregarModalDeployFrota();
     } else {
       await verificarDestino();
     }

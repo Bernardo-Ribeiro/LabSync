@@ -20,9 +20,9 @@ sudo chown -R labsync:labsync /opt/labsync
 
 ---
 
-## 2. Configurar `config.local.json`
+## 2. Configurar `config.local.json` e catálogo de softwares
 
-Crie `/opt/labsync/config.local.json` a partir de `config.example.json`:
+Crie `/opt/labsync/config.local.json` a partir de `config.example.json` (e, se desejar personalizar os softwares antes de subir, copie `data/catalogo_softwares.example.json` para `data/catalogo_softwares.json`; caso contrário, o LabSync carrega o template automaticamente e cria `data/catalogo_softwares.json` na primeira edição pela interface):
 
 ```json
 {

@@ -22,6 +22,7 @@ VALID_SW_MODES = ("include", "exclude")
 VALID_MACHINE_STATUSES = ("online", "sleeping", "installing", "waiting_manual", "offline")
 VALID_INSTALLED_STATUSES = ("instalado", "erro", "nao_instalado")
 MAX_PAGE_SIZE = 100
+MAX_DEPLOYMENT_HISTORY = 50
 
 
 def _now_str() -> str:
@@ -1095,6 +1096,18 @@ class FleetDB:
                     """,
                     (dep_id, mid, json.dumps(sw_ids), now),
                 )
+            # Retenção automática: mantém somente as últimas MAX_DEPLOYMENT_HISTORY implantações no banco
+            self._conn.execute(
+                """
+                DELETE FROM fleet_deployments
+                WHERE id NOT IN (
+                    SELECT id FROM fleet_deployments
+                    ORDER BY created_at DESC, rowid DESC
+                    LIMIT ?
+                )
+                """,
+                (MAX_DEPLOYMENT_HISTORY,),
+            )
             self._conn.commit()
             return self.get_deployment(dep_id)  # type: ignore[return-value]
 
@@ -1125,10 +1138,17 @@ class FleetDB:
     def list_deployments(self, limit: int = 15) -> list[dict[str, Any]]:
         with self._lock:
             rows = self._conn.execute(
-                "SELECT id FROM fleet_deployments ORDER BY created_at DESC LIMIT ?",
-                (max(1, min(50, int(limit))),),
+                "SELECT id FROM fleet_deployments ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                (max(1, min(MAX_DEPLOYMENT_HISTORY, int(limit))),),
             ).fetchall()
             return [self.get_deployment(r["id"]) for r in rows if r]  # type: ignore[misc]
+
+    def clear_deployments(self) -> int:
+        """Remove o histórico de implantações da frota (e seus alvos em cascata)."""
+        with self._lock:
+            cur = self._conn.execute("DELETE FROM fleet_deployments")
+            self._conn.commit()
+            return int(cur.rowcount or 0)
 
     def update_deployment_target(
         self,

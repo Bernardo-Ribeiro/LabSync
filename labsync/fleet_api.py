@@ -8,9 +8,11 @@ import hmac
 import json
 from http import HTTPStatus
 from http.cookies import SimpleCookie
+from pathlib import Path
 from typing import Any
 from urllib.parse import ParseResult, parse_qs, urlparse
 
+from . import smb_client
 from .config import APP_CONFIG
 from .fleet_security import (
     DEFAULT_AGENT_PORT,
@@ -23,7 +25,7 @@ from .fleet_windows_service import (
     gerar_desinstalador_servico_bat,
     gerar_instalador_servico_bat,
 )
-from .state import STATE
+from .state import STATE, encontrar_instalador_em_lista, listar_arquivos_locais
 
 ADMIN_COOKIE_NAME = "labsync_fleet_session"
 
@@ -122,6 +124,95 @@ def _require_admin(handler: Any, require_csrf: bool = False) -> bool:
         )
         return False
     return True
+
+
+def _resolve_deploy_scope_machines(db: Any, data: dict[str, Any]) -> list[dict[str, Any]]:
+    scope_type = str(data.get("scope_type") or "room").strip().lower()
+    scope_id = str(data.get("scope_id") or "").strip()
+    machine_ids = data.get("machine_ids") if isinstance(data.get("machine_ids"), list) else []
+    target_machines: list[dict[str, Any]] = []
+    if scope_type == "machines" and machine_ids:
+        for mid in machine_ids:
+            m = db.get_machine(str(mid).strip())
+            if m:
+                target_machines.append(m)
+    elif scope_type in ("room", "category") and scope_id:
+        target_machines = db.list_machines_for_scope(scope_type, scope_id)
+    elif scope_type == "global":
+        target_machines = db.list_machines_for_scope("global", "global")
+    return target_machines
+
+
+def _inspect_installer_source(destino: str) -> dict[str, Any]:
+    """Verifica se o destino (Samba ou pasta local) está acessível e lista os instaladores presentes."""
+    dest = (destino or STATE.destino_config or "").strip()
+    smb_info = smb_client.parse_smb_url(dest)
+    if smb_info:
+        creds = STATE.get_smb_auth()
+        if not creds:
+            return {
+                "ok": False,
+                "is_smb": True,
+                "smb_authenticated": False,
+                "needs_auth": True,
+                "destino": dest,
+                "files": [],
+                "error": "Autentique a TI no Samba para verificar e entregar os instaladores aos computadores.",
+            }
+        host, share, subpath = smb_info
+        res_ls = smb_client.list_files(host, share, subpath, creds=creds)
+        if res_ls.get("needs_auth"):
+            STATE.clear_smb_auth()
+            return {
+                "ok": False,
+                "is_smb": True,
+                "smb_authenticated": False,
+                "needs_auth": True,
+                "destino": dest,
+                "files": [],
+                "error": res_ls.get("error") or "Sessão SMB expirada. Autentique a TI novamente.",
+            }
+        if not res_ls.get("ok"):
+            return {
+                "ok": False,
+                "is_smb": True,
+                "smb_authenticated": True,
+                "needs_auth": False,
+                "destino": dest,
+                "files": [],
+                "error": res_ls.get("error") or "Falha ao listar instaladores no compartilhamento Samba.",
+            }
+        return {
+            "ok": True,
+            "is_smb": True,
+            "smb_authenticated": True,
+            "needs_auth": False,
+            "destino": dest,
+            "files": res_ls.get("files") or [],
+            "error": "",
+        }
+
+    local_dir = Path(dest).expanduser()
+    files = listar_arquivos_locais(local_dir)
+    if not local_dir.exists():
+        return {
+            "ok": True,
+            "is_smb": False,
+            "smb_authenticated": False,
+            "needs_auth": False,
+            "destino": str(local_dir),
+            "files": [],
+            "error": f"Pasta de instaladores ainda não existe ({local_dir}).",
+        }
+    return {
+        "ok": True,
+        "is_smb": False,
+        "smb_authenticated": False,
+        "needs_auth": False,
+        "destino": str(local_dir),
+        "files": files,
+        "error": "",
+    }
 
 
 def handle_fleet_get(handler: Any, parsed: ParseResult) -> bool:
@@ -627,11 +718,113 @@ def handle_fleet_post(handler: Any, parsed: ParseResult) -> bool:
         handler._send_json({"ok": True, "count": len(target_machines), "async": True})
         return True
 
+    if path == "/api/fleet/deploy-preview":
+        target_machines = _resolve_deploy_scope_machines(db, data)
+        if not target_machines:
+            handler._send_json(
+                {"ok": False, "error": "Nenhuma máquina encontrada neste escopo para implantar."},
+                HTTPStatus.BAD_REQUEST,
+            )
+            return True
+
+        destino = str(data.get("destino") or STATE.destino_config or "").strip()
+        only_missing = bool(data.get("only_missing", True))
+        src_info = _inspect_installer_source(destino)
+        arquivos_origem = src_info["files"]
+
+        with STATE.lock:
+            catalogo_map = {sw["id"]: dict(sw) for sw in STATE.catalogo}
+            items_state_copy = {k: dict(v) for k, v in STATE.items.items()}
+
+        sw_machine_counts: dict[str, int] = {}
+        machines_summary: list[dict[str, Any]] = []
+        for m in target_machines:
+            res = db.resolve_effective_softwares(m["id"])
+            sw_list = res["missing_ids"] if only_missing else res["effective_ids"]
+            machines_summary.append(
+                {
+                    "id": m["id"],
+                    "hostname": m["hostname"],
+                    "ip_address": m.get("ip_address", ""),
+                    "status": m.get("status", "offline"),
+                    "missing_ids": sw_list,
+                }
+            )
+            for sid in sw_list:
+                sw_machine_counts[sid] = sw_machine_counts.get(sid, 0) + 1
+
+        softwares_out: list[dict[str, Any]] = []
+        available_count = 0
+        unavailable_count = 0
+        for sid, mcount in sorted(
+            sw_machine_counts.items(),
+            key=lambda kv: (catalogo_map.get(kv[0], {}).get("nome", kv[0]).lower()),
+        ):
+            sw = catalogo_map.get(sid) or {"id": sid, "nome": sid, "categoria": "", "fase_ps1": "silencioso"}
+            fname = ""
+            if src_info["ok"]:
+                cached_fn = (items_state_copy.get(sid) or {}).get("filename", "")
+                if cached_fn and any(fn == cached_fn for fn, _ in arquivos_origem):
+                    fname = cached_fn
+                else:
+                    arq = encontrar_instalador_em_lista(arquivos_origem, sw)
+                    fname = arq[0] if arq else ""
+            is_avail = bool(fname)
+            if src_info["ok"]:
+                if is_avail:
+                    available_count += 1
+                else:
+                    unavailable_count += 1
+            reason = ""
+            if src_info["needs_auth"]:
+                reason = "Autentique no Samba para verificar disponibilidade"
+            elif not src_info["ok"]:
+                reason = src_info["error"] or "Pasta de instaladores inacessível"
+            elif not is_avail:
+                origem_lbl = "no Samba" if src_info["is_smb"] else "na pasta de instaladores"
+                reason = f"Instalador não encontrado {origem_lbl}"
+
+            softwares_out.append(
+                {
+                    "id": sid,
+                    "nome": sw.get("nome") or sid,
+                    "categoria": sw.get("categoria") or "",
+                    "fase_ps1": sw.get("fase_ps1") or "silencioso",
+                    "missing_machine_count": mcount,
+                    "available": is_avail,
+                    "filename": fname,
+                    "reason": reason,
+                }
+            )
+
+        handler._send_json(
+            {
+                "ok": True,
+                "destino": src_info["destino"],
+                "is_smb": src_info["is_smb"],
+                "smb_authenticated": src_info["smb_authenticated"],
+                "needs_auth": src_info["needs_auth"],
+                "source_ok": src_info["ok"],
+                "source_error": src_info["error"],
+                "machines": machines_summary,
+                "softwares": softwares_out,
+                "summary": {
+                    "total_machines": len(machines_summary),
+                    "machines_with_missing": sum(1 for m in machines_summary if m["missing_ids"]),
+                    "total_missing_softwares": len(softwares_out),
+                    "available_count": available_count,
+                    "unavailable_count": unavailable_count,
+                },
+            }
+        )
+        return True
+
     if path == "/api/fleet/deploy":
         scope_type = str(data.get("scope_type") or "room").strip().lower()
         scope_id = str(data.get("scope_id") or "").strip()
-        machine_ids = data.get("machine_ids") if isinstance(data.get("machine_ids"), list) else []
         only_missing = bool(data.get("only_missing", True))
+        destino = str(data.get("destino") or STATE.destino_config or "").strip()
+        skip_installer_check = bool(data.get("skip_installer_check", False))
         try:
             max_concurrent = int(data.get("max_concurrent") if data.get("max_concurrent") is not None else 5)
         except (TypeError, ValueError):
@@ -639,36 +832,97 @@ def handle_fleet_post(handler: Any, parsed: ParseResult) -> bool:
             return True
         explicit_sws = [str(s).strip() for s in (data.get("software_ids") or []) if str(s).strip()]
 
-        target_machines: list[dict[str, Any]] = []
-        if scope_type == "machines" and machine_ids:
-            for mid in machine_ids:
-                m = db.get_machine(str(mid).strip())
-                if m:
-                    target_machines.append(m)
-        elif scope_type in ("room", "category") and scope_id:
-            target_machines = db.list_machines_for_scope(scope_type, scope_id)
-        elif scope_type == "global":
-            target_machines = db.list_machines_for_scope("global", "global")
-        else:
-            handler._send_json({"ok": False, "error": "Escopo de implantação inválido."}, HTTPStatus.BAD_REQUEST)
+        target_machines = _resolve_deploy_scope_machines(db, data)
+        if not target_machines:
+            handler._send_json({"ok": False, "error": "Escopo de implantação inválido ou sem máquinas."}, HTTPStatus.BAD_REQUEST)
             return True
 
         targets: list[tuple[str, list[str]]] = []
         for m in target_machines:
+            res = db.resolve_effective_softwares(m["id"])
             if explicit_sws:
-                sw_list = explicit_sws
+                if only_missing:
+                    missing_set = set(res["missing_ids"])
+                    sw_list = [sid for sid in explicit_sws if sid in missing_set]
+                else:
+                    sw_list = list(explicit_sws)
             else:
-                res = db.resolve_effective_softwares(m["id"])
                 sw_list = res["missing_ids"] if only_missing else res["effective_ids"]
             if sw_list:
                 targets.append((m["id"], sw_list))
 
         if not targets:
             handler._send_json(
-                {"ok": False, "error": "Nenhuma máquina do escopo possui softwares pendentes para instalar."},
+                {"ok": False, "error": "Nenhuma máquina do escopo possui os softwares selecionados pendentes."},
                 HTTPStatus.BAD_REQUEST,
             )
             return True
+
+        # Verifica disponibilidade dos instaladores no Samba / pasta antes de acordar os PCs
+        missing_installers: list[str] = []
+        if not skip_installer_check:
+            src_info = _inspect_installer_source(destino)
+            if src_info["needs_auth"]:
+                STATE.fleet_log(f"[Implantação] Bloqueada: {src_info['error']}")
+                handler._send_json(
+                    {
+                        "ok": False,
+                        "needs_auth": True,
+                        "error": src_info["error"],
+                    },
+                    HTTPStatus.UNAUTHORIZED,
+                )
+                return True
+            if not src_info["ok"]:
+                STATE.fleet_log(f"[Implantação] Bloqueada: {src_info['error']}")
+                handler._send_json({"ok": False, "error": src_info["error"]}, HTTPStatus.BAD_REQUEST)
+                return True
+
+            with STATE.lock:
+                catalogo_map = {sw["id"]: dict(sw) for sw in STATE.catalogo}
+                items_state_copy = {k: dict(v) for k, v in STATE.items.items()}
+
+            arquivos_origem = src_info["files"]
+            all_requested_ids = sorted({sid for _, sws in targets for sid in sws})
+            available_ids: set[str] = set()
+            for sid in all_requested_ids:
+                sw = catalogo_map.get(sid)
+                if not sw:
+                    continue
+                cached_fn = (items_state_copy.get(sid) or {}).get("filename", "")
+                if cached_fn and any(fn == cached_fn for fn, _ in arquivos_origem):
+                    available_ids.add(sid)
+                elif encontrar_instalador_em_lista(arquivos_origem, sw):
+                    available_ids.add(sid)
+                else:
+                    missing_installers.append(sw.get("nome") or sid)
+
+            if not available_ids:
+                origem_lbl = "no compartilhamento Samba" if src_info["is_smb"] else "na pasta de instaladores"
+                nomes_txt = ", ".join(missing_installers[:6]) + ("..." if len(missing_installers) > 6 else "")
+                err_msg = (
+                    f"Nenhum dos softwares selecionados possui instalador disponível {origem_lbl} "
+                    f"({src_info['destino']}): {nomes_txt}. Baixe os instaladores na aba Downloads primeiro."
+                )
+                STATE.fleet_log(f"[Implantação] Cancelada: {err_msg}")
+                handler._send_json(
+                    {
+                        "ok": False,
+                        "missing_installers": missing_installers,
+                        "error": err_msg,
+                    },
+                    HTTPStatus.BAD_REQUEST,
+                )
+                return True
+
+            # Filtra os alvos apenas para os softwares que realmente possuem instalador disponível
+            targets = [(mid, [sid for sid in sws if sid in available_ids]) for mid, sws in targets]
+            targets = [(mid, sws) for mid, sws in targets if sws]
+            if missing_installers:
+                STATE.fleet_log(
+                    f"[Implantação] Aviso: {len(missing_installers)} software(s) ignorado(s) por não terem instalador disponível: "
+                    + ", ".join(missing_installers[:5])
+                )
 
         dep_name = str(data.get("name") or f"Implantação ({scope_type}: {scope_id or len(targets)})").strip()
         dep = db.create_deployment(dep_name, scope_type, scope_id or "custom", targets, max_concurrent=max_concurrent)
@@ -689,7 +943,15 @@ def handle_fleet_post(handler: Any, parsed: ParseResult) -> bool:
             on_log=STATE.fleet_log,
         )
         STATE.emit("fleet_update", {"event": "deployment", "deployment": dep})
-        handler._send_json({"ok": True, "deployment": dep})
+        handler._send_json({"ok": True, "deployment": dep, "skipped_missing_installers": missing_installers})
+        return True
+
+    if path == "/api/fleet/deployments/clear":
+        removed = db.clear_deployments()
+        db.record_audit("operador", "clear_deployments", "deployment", "*", f"removidos={removed}", src_ip)
+        STATE.fleet_log(f"[Implantação] Histórico de implantações limpo ({removed} registro(s) removido(s)).")
+        STATE.emit("fleet_update", {"event": "deployments_cleared", "removed": removed})
+        handler._send_json({"ok": True, "removed": removed})
         return True
 
     return False

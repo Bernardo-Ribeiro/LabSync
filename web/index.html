@@ -445,10 +445,19 @@
             </div>
           </div>
 
-          <div id="fl-deployments-box" style="margin-top:14px; display:none;">
-            <div class="small" style="font-weight:600; color:var(--text); margin-bottom:6px;">Implantações recentes (fila Wake HMAC)</div>
-            <div id="fl-deployments-list" class="report-list"></div>
-          </div>
+          <details class="fleet-console-details" id="fl-deployments-box" style="margin-top:14px; display:none; box-shadow:none;">
+            <summary>
+              <span class="card-title" style="font-size:0.84rem;"><i class="fi fi-sr-time-past"></i> Histórico de implantações <span class="badge b-pendente tabular" id="fl-deployments-badge">0</span></span>
+              <span class="small">Clique para expandir/recolher</span>
+            </summary>
+            <div class="fleet-console-body">
+              <div class="row" style="justify-content:space-between; margin-bottom:8px;">
+                <span class="small">Mostrando as 5 mais recentes (o banco retém automaticamente até 50).</span>
+                <button type="button" class="btn-sm" onclick="limparHistoricoDeploymentsFrota()"><i class="fi fi-sr-trash"></i> Limpar histórico</button>
+              </div>
+              <div id="fl-deployments-list" class="report-list"></div>
+            </div>
+          </details>
         </section>
       </div>
 
@@ -789,6 +798,28 @@
       <div class="row">
         <button type="button" onclick="document.getElementById('modal-fleet-assign').close()">Cancelar</button>
         <button type="button" class="btn-primary" onclick="confirmarVincularMaquinasLocal()"><i class="fi fi-sr-check"></i> Vincular selecionadas</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="modal-fleet-deploy" style="max-width:680px; width:94vw;">
+    <h3><i class="fi fi-sr-bolt"></i> <span id="fl-dep-title">Implantar softwares faltantes</span></h3>
+    <div class="small" id="fl-dep-subtitle" style="margin:0 0 10px;"></div>
+    <div id="fl-dep-alert" style="margin-bottom:10px;"></div>
+    <div class="row" style="margin-bottom:10px; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+      <input type="text" id="fl-dep-search" placeholder="Filtrar software faltante..." oninput="renderListaDeployFrota()" style="flex:1; min-width:200px;" />
+      <div class="row" style="gap:6px;">
+        <button type="button" class="btn-sm" onclick="selecionarDeployFrota('available')">Marcar disponíveis</button>
+        <button type="button" class="btn-sm" onclick="selecionarDeployFrota('none')">Limpar</button>
+        <button type="button" class="btn-sm" onclick="recarregarModalDeployFrota()" title="Reverificar instaladores no Samba/pasta"><i class="fi fi-sr-refresh"></i> Reverificar</button>
+      </div>
+    </div>
+    <div id="fl-dep-list" style="max-height:340px; overflow-y:auto; border:1px solid var(--border); border-radius:var(--radius);"></div>
+    <div class="row" style="justify-content:space-between; margin-top:14px; flex-wrap:wrap; gap:8px;">
+      <span class="small tabular" id="fl-dep-count">0 selecionado(s)</span>
+      <div class="row">
+        <button type="button" onclick="document.getElementById('modal-fleet-deploy').close()">Cancelar</button>
+        <button type="button" class="btn-primary" id="fl-dep-confirm-btn" onclick="confirmarImplantacaoFrota()"><i class="fi fi-sr-bolt"></i> Iniciar implantação</button>
       </div>
     </div>
   </dialog>

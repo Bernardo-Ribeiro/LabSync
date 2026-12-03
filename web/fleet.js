@@ -15,6 +15,7 @@ let FLEET_VIEW_MODE = "table"; // 'table' | 'grouped'
 let FLEET_SEARCH_TIMER = null;
 let FLEET_PROFILE_CTX = null; // { mode: 'location'|'machine', id, inherited: Set, rules: Object, installedMap?: Object }
 let FLEET_MACHINE_VIEW = null; // { machine, softwares, filter, sortBy, sortDir }
+let FLEET_DEPLOY_CTX = null; // { scopePayload, title, preview, selected: Set }
 let FLEET_AGENT_KIT = null;
 let FLEET_EVENTS_BOUND = false;
 let FLEET_LOGS_BUFFER = [];
@@ -1136,24 +1137,17 @@ async function varrerMaquinaDoPerfil() {
 async function instalarFaltantesDoPerfil() {
   if (!FLEET_MACHINE_VIEW?.machine) return;
   const m = FLEET_MACHINE_VIEW.machine;
-  const resp = await fleetFetch("/api/fleet/deploy", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
+  document.getElementById("modal-fleet-machine-profile").close();
+  await abrirModalDeployFrota(
+    {
       scope_type: "machines",
       machine_ids: [m.id],
       name: `Faltantes — ${m.hostname}`,
       only_missing: true,
       max_concurrent: 1,
-    }),
-  });
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok || !data.ok) {
-    toast(data.error || "Não foi possível iniciar a instalação.", "fi-sr-exclamation");
-    return;
-  }
-  toast(`Wake enviado para ${m.hostname}. Acompanhe no console ou na aba Bancada.`);
-  carregarFrotaDeployments();
+    },
+    `Implantar faltantes — ${m.hostname}`
+  );
 }
 
 function editarRegrasDoPerfil() {
@@ -1453,49 +1447,36 @@ async function varrerFrota() {
 
 async function dispararImplantacaoEscopo(locId) {
   const loc = FLEET_LOCATIONS.find((l) => l.id === locId);
-  if (!loc || loc.id === "global") {
-    toast("Selecione uma sala, andar ou máquinas específicas para instalar.", "fi-sr-exclamation");
-    return;
-  }
+  if (!loc) return;
   const max_concurrent = parseInt(document.getElementById("fl-max-conc")?.value || "5", 10) || 5;
-  const resp = await fleetFetch("/api/fleet/deploy", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
+  await abrirModalDeployFrota(
+    {
       scope_type: loc.kind,
       scope_id: loc.id,
       name: `Faltantes — ${loc.name}`,
       only_missing: true,
       max_concurrent,
-    }),
-  });
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok || !data.ok) {
-    toast(data.error || "Não foi possível iniciar a fila.", "fi-sr-exclamation");
-    return;
-  }
-  toast(`Fila iniciada em ${loc.name}: ${data.deployment.targets.length} PC(s).`);
-  carregarFrotaDeployments();
+    },
+    `Implantar faltantes — ${loc.name}`
+  );
 }
 
 async function dispararImplantacaoFrota() {
   const max_concurrent = parseInt(document.getElementById("fl-max-conc")?.value || "5", 10) || 5;
   let payload;
+  let titulo;
   if (FLEET_SELECTED_MACHINES.size > 0) {
     payload = {
       scope_type: "machines",
       machine_ids: Array.from(FLEET_SELECTED_MACHINES),
+      name: `Implantação (${FLEET_SELECTED_MACHINES.size} máquina${FLEET_SELECTED_MACHINES.size === 1 ? "" : "s"})`,
       only_missing: true,
       max_concurrent,
     };
+    titulo = `Implantar faltantes (${FLEET_SELECTED_MACHINES.size} selecionada${FLEET_SELECTED_MACHINES.size === 1 ? "" : "s"})`;
   } else {
     const cur = FLEET_LOCATIONS.find((l) => l.id === FLEET_SELECTED_LOC);
     if (!cur) return;
-    if (cur.id === "global") {
-      if (!confirm("Deseja realmente disparar a instalação de softwares faltantes para TODAS as máquinas do Campus (Global)?")) {
-        return;
-      }
-    }
     payload = {
       scope_type: cur.kind,
       scope_id: cur.id,
@@ -1503,20 +1484,230 @@ async function dispararImplantacaoFrota() {
       only_missing: true,
       max_concurrent,
     };
+    titulo = `Implantar faltantes — ${cur.name}`;
   }
+  await abrirModalDeployFrota(payload, titulo);
+}
 
-  const resp = await fleetFetch("/api/fleet/deploy", {
+async function abrirModalDeployFrota(scopePayload, titulo) {
+  FLEET_DEPLOY_CTX = {
+    scopePayload,
+    title: titulo || "Implantar softwares faltantes",
+    preview: null,
+    selected: new Set(),
+  };
+  document.getElementById("fl-dep-title").textContent = FLEET_DEPLOY_CTX.title;
+  document.getElementById("fl-dep-subtitle").textContent = "Verificando softwares faltantes e instaladores no Samba/pasta...";
+  document.getElementById("fl-dep-alert").innerHTML = "";
+  document.getElementById("fl-dep-search").value = "";
+  document.getElementById("fl-dep-list").innerHTML = '<div style="padding:20px; text-align:center; color:var(--text-muted);">Consultando instaladores...</div>';
+  document.getElementById("fl-dep-confirm-btn").disabled = true;
+  const dlg = document.getElementById("modal-fleet-deploy");
+  if (dlg && !dlg.open) dlg.showModal();
+  await recarregarModalDeployFrota();
+}
+
+async function recarregarModalDeployFrota() {
+  if (!FLEET_DEPLOY_CTX) return;
+  const destino = (document.getElementById("destino-input")?.value || "").trim();
+  const body = { ...FLEET_DEPLOY_CTX.scopePayload };
+  if (destino) body.destino = destino;
+
+  const resp = await fleetFetch("/api/fleet/deploy-preview", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
+    body: JSON.stringify(body),
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok || !data.ok) {
-    toast(data.error || "Não foi possível iniciar a fila.", "fi-sr-exclamation");
+    document.getElementById("fl-dep-alert").innerHTML =
+      `<div class="alert alert-warn" style="margin:0;"><i class="fi fi-sr-exclamation"></i><span>${escapeHtml(data.error || "Não foi possível consultar o escopo.")}</span></div>`;
+    document.getElementById("fl-dep-list").innerHTML = "";
+    document.getElementById("fl-dep-confirm-btn").disabled = true;
     return;
   }
-  toast(`Fila iniciada: ${data.deployment.targets.length} PC(s) (até ${data.deployment.max_concurrent} por vez).`);
-  carregarFrotaDeployments();
+
+  FLEET_DEPLOY_CTX.preview = data;
+  // Pré-seleciona automaticamente apenas os softwares cujo instalador está disponível
+  FLEET_DEPLOY_CTX.selected = new Set(
+    (data.softwares || []).filter((s) => s.available).map((s) => s.id)
+  );
+
+  const sum = data.summary || {};
+  document.getElementById("fl-dep-subtitle").innerHTML =
+    `${sum.machines_with_missing || 0} de ${sum.total_machines || 0} máquina(s) com pendências · Destino: <code>${escapeHtml(data.destino || "")}</code>`;
+
+  const alertEl = document.getElementById("fl-dep-alert");
+  if (data.needs_auth) {
+    alertEl.innerHTML =
+      `<div class="alert alert-warn" style="margin:0; justify-content:space-between;">` +
+        `<span><i class="fi fi-sr-lock"></i> <strong>Samba não autenticado:</strong> ${escapeHtml(data.source_error)}</span>` +
+        `<button type="button" class="btn-sm btn-primary" onclick="autenticarSmbDoDeployFrota()"><i class="fi fi-sr-key"></i> Autenticar no Samba</button>` +
+      `</div>`;
+  } else if (!data.source_ok) {
+    alertEl.innerHTML =
+      `<div class="alert alert-warn" style="margin:0;"><i class="fi fi-sr-exclamation"></i><span>${escapeHtml(data.source_error || "Destino inacessível.")}</span></div>`;
+  } else if ((sum.total_missing_softwares || 0) === 0) {
+    alertEl.innerHTML =
+      `<div class="alert alert-ok" style="margin:0;"><i class="fi fi-sr-check"></i><span>Todas as máquinas deste escopo já estão com os softwares esperados instalados!</span></div>`;
+  } else if ((sum.available_count || 0) === 0) {
+    const origemTxt = data.is_smb ? "no Samba" : "na pasta de instaladores";
+    alertEl.innerHTML =
+      `<div class="alert alert-warn" style="margin:0; justify-content:space-between;">` +
+        `<span><i class="fi fi-sr-exclamation"></i> <strong>Nenhum instalador disponível ${origemTxt}:</strong> os ${sum.unavailable_count} software(s) faltante(s) abaixo ainda não foram baixados.</span>` +
+        `<button type="button" class="btn-sm" onclick="irParaDownloadsDoDeploy()"><i class="fi fi-sr-download"></i> Ir para Downloads</button>` +
+      `</div>`;
+  } else if ((sum.unavailable_count || 0) > 0) {
+    const origemTxt = data.is_smb ? "no Samba" : "na pasta";
+    alertEl.innerHTML =
+      `<div class="alert alert-warn" style="margin:0; justify-content:space-between;">` +
+        `<span><i class="fi fi-sr-exclamation"></i> <strong>${sum.available_count} pronto(s)</strong> para instalar e <strong>${sum.unavailable_count} sem instalador ${origemTxt}</strong> (desmarcados).</span>` +
+        `<button type="button" class="btn-sm" onclick="irParaDownloadsDoDeploy()"><i class="fi fi-sr-download"></i> Baixar faltantes</button>` +
+      `</div>`;
+  } else {
+    alertEl.innerHTML =
+      `<div class="alert alert-ok" style="margin:0;"><i class="fi fi-sr-check"></i><span>Todos os ${sum.available_count} software(s) faltante(s) possuem instalador pronto. Selecione os que deseja instalar agora.</span></div>`;
+  }
+
+  renderListaDeployFrota();
+}
+
+function autenticarSmbDoDeployFrota() {
+  if (typeof abrirModalSmbAuth === "function") {
+    abrirModalSmbAuth({ type: "fleet_deploy_preview" }, "");
+  }
+}
+
+function irParaDownloadsDoDeploy() {
+  document.getElementById("modal-fleet-deploy").close();
+  if (typeof trocarTela === "function") trocarTela("downloads");
+}
+
+function toggleSoftwareDeployFrota(swId, checked) {
+  if (!FLEET_DEPLOY_CTX) return;
+  if (checked) FLEET_DEPLOY_CTX.selected.add(swId);
+  else FLEET_DEPLOY_CTX.selected.delete(swId);
+  atualizarRodapeDeployFrota();
+}
+
+function selecionarDeployFrota(mode) {
+  if (!FLEET_DEPLOY_CTX?.preview) return;
+  const sws = FLEET_DEPLOY_CTX.preview.softwares || [];
+  if (mode === "available") {
+    FLEET_DEPLOY_CTX.selected = new Set(sws.filter((s) => s.available).map((s) => s.id));
+  } else {
+    FLEET_DEPLOY_CTX.selected = new Set();
+  }
+  renderListaDeployFrota();
+}
+
+function atualizarRodapeDeployFrota() {
+  if (!FLEET_DEPLOY_CTX?.preview) return;
+  const p = FLEET_DEPLOY_CTX.preview;
+  const avail = (p.softwares || []).filter((s) => s.available).length;
+  const selCount = FLEET_DEPLOY_CTX.selected.size;
+  const cntEl = document.getElementById("fl-dep-count");
+  if (cntEl) {
+    cntEl.textContent = `${selCount} selecionado(s) de ${avail} com instalador disponível`;
+  }
+  const btn = document.getElementById("fl-dep-confirm-btn");
+  if (btn) {
+    btn.disabled = p.needs_auth || !p.source_ok || selCount === 0;
+    btn.innerHTML = selCount > 0
+      ? `<i class="fi fi-sr-bolt"></i> Iniciar implantação (${selCount})`
+      : `<i class="fi fi-sr-bolt"></i> Iniciar implantação`;
+  }
+}
+
+function renderListaDeployFrota() {
+  if (!FLEET_DEPLOY_CTX?.preview) return;
+  const p = FLEET_DEPLOY_CTX.preview;
+  const totalMachines = (p.summary && p.summary.total_machines) || 1;
+  const q = (document.getElementById("fl-dep-search")?.value || "").trim().toLowerCase();
+  const list = (p.softwares || []).filter((s) => {
+    if (!q) return true;
+    return (s.nome || "").toLowerCase().includes(q) || (s.categoria || "").toLowerCase().includes(q);
+  });
+
+  const el = document.getElementById("fl-dep-list");
+  if (!el) return;
+  if (!list.length) {
+    el.innerHTML = '<div style="padding:20px; text-align:center; color:var(--text-muted);">Nenhum software faltante para exibir.</div>';
+  } else {
+    el.innerHTML = list
+      .map((s) => {
+        const disabled = !s.available || p.needs_auth || !p.source_ok;
+        const checked = !disabled && FLEET_DEPLOY_CTX.selected.has(s.id) ? "checked" : "";
+        const statusBadge = s.available
+          ? `<span class="badge b-ok" title="${escapeHtml(s.filename)}">Instalador pronto</span>`
+          : `<span class="badge b-falha" title="${escapeHtml(s.reason)}">${p.needs_auth ? "Aguardando Samba" : "Sem instalador"}</span>`;
+        const subDetail = s.available
+          ? `<div class="fleet-profile-sw-detail">${escapeHtml(s.filename)}</div>`
+          : `<div class="small" style="color:var(--red);">${escapeHtml(s.reason)}</div>`;
+        return (
+          `<label class="fleet-rule-row" style="cursor:${disabled ? "not-allowed" : "pointer"}; opacity:${disabled ? "0.68" : "1"};">` +
+            `<span class="row" style="gap:10px; flex-wrap:nowrap; align-items:flex-start; min-width:0; flex:1;">` +
+              `<input type="checkbox" ${checked} ${disabled ? "disabled" : ""} style="margin-top:3px;" onchange="toggleSoftwareDeployFrota('${escapeHtml(s.id)}', this.checked)" />` +
+              `<span style="min-width:0;">` +
+                `<div><strong>${escapeHtml(s.nome)}</strong> <span class="small">${escapeHtml(s.categoria || "")} · fase: ${escapeHtml(s.fase_ps1)} · falta em ${s.missing_machine_count}/${totalMachines} PC(s)</span></div>` +
+                subDetail +
+              `</span>` +
+            `</span>` +
+            `<span style="flex-shrink:0;">${statusBadge}</span>` +
+          `</label>`
+        );
+      })
+      .join("");
+  }
+  atualizarRodapeDeployFrota();
+}
+
+async function confirmarImplantacaoFrota() {
+  if (!FLEET_DEPLOY_CTX?.preview) return;
+  const software_ids = Array.from(FLEET_DEPLOY_CTX.selected);
+  if (!software_ids.length) {
+    toast("Selecione pelo menos um software com instalador disponível.", "fi-sr-exclamation");
+    return;
+  }
+  if (FLEET_DEPLOY_CTX.scopePayload.scope_type === "global") {
+    const nPc = FLEET_DEPLOY_CTX.preview.summary?.machines_with_missing || 0;
+    if (!confirm(`Confirmar implantação de ${software_ids.length} software(s) para ${nPc} máquina(s) de todo o Campus (Global)?`)) {
+      return;
+    }
+  }
+
+  const destino = (document.getElementById("destino-input")?.value || "").trim();
+  const payload = {
+    ...FLEET_DEPLOY_CTX.scopePayload,
+    software_ids,
+    only_missing: true,
+  };
+  if (destino) payload.destino = destino;
+
+  const btn = document.getElementById("fl-dep-confirm-btn");
+  if (btn) btn.disabled = true;
+  try {
+    const resp = await fleetFetch("/api/fleet/deploy", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (data.needs_auth) {
+      toast(data.error || "Autentique a TI no Samba primeiro.", "fi-sr-lock");
+      autenticarSmbDoDeployFrota();
+      return;
+    }
+    if (!resp.ok || !data.ok) {
+      toast(data.error || "Não foi possível iniciar a implantação.", "fi-sr-exclamation");
+      return;
+    }
+    document.getElementById("modal-fleet-deploy").close();
+    toast(`Implantação iniciada: ${data.deployment.targets.length} PC(s), ${software_ids.length} software(s).`);
+    carregarFrotaDeployments();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function carregarFrotaDeployments() {
@@ -1527,12 +1718,17 @@ async function carregarFrotaDeployments() {
     const list = data.deployments || [];
     const box = document.getElementById("fl-deployments-box");
     const el = document.getElementById("fl-deployments-list");
+    const badge = document.getElementById("fl-deployments-badge");
     if (!box || !el) return;
     if (!list.length) {
       box.style.display = "none";
+      box.open = false;
+      el.innerHTML = "";
+      if (badge) badge.textContent = "0";
       return;
     }
     box.style.display = "block";
+    if (badge) badge.textContent = `${list.length} recente${list.length === 1 ? "" : "s"}`;
     el.innerHTML = list
       .map((d) => {
         const targets = d.targets || [];
@@ -1547,6 +1743,22 @@ async function carregarFrotaDeployments() {
       })
       .join("");
   } catch (e) {}
+}
+
+async function limparHistoricoDeploymentsFrota() {
+  if (!confirm("Limpar o histórico de implantações recentes?")) return;
+  const resp = await fleetFetch("/api/fleet/deployments/clear", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data.ok) {
+    toast(data.error || "Não foi possível limpar o histórico.", "fi-sr-exclamation");
+    return;
+  }
+  toast("Histórico de implantações limpo.");
+  carregarFrotaDeployments();
 }
 
 async function abrirModalKitServico() {

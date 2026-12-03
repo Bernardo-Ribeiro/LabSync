@@ -79,6 +79,16 @@ class TestInventory(unittest.TestCase):
             carregado = json.loads(alvo.read_text(encoding="utf-8"))
             self.assertEqual(carregado, {"ok": True, "itens": [1, 2, 3]})
 
+    def test_carregar_catalogo_fallback_para_example(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ausente = Path(tmp) / "catalogo_inexistente.json"
+            with patch("labsync.inventory.CATALOGO_PATH", ausente):
+                cat = carregar_catalogo()
+            ids = {sw["id"] for sw in cat}
+            self.assertTrue({"git", "7zip", "kicad", "rstudio", "autocad", "argouml"}.issubset(ids))
+
 
 if __name__ == "__main__":
     unittest.main()

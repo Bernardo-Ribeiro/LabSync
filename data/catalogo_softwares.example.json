@@ -1,0 +1,223 @@
+[
+  {
+    "id": "git",
+    "nome": "Git",
+    "aliases": [
+      "git",
+      "git for windows"
+    ],
+    "categoria": "Runtime / Base",
+    "winget_id": "Git.Git",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Instalador oficial Windows x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*Git-*-64-bit.exe",
+    "args_ps1": "/VERYSILENT /NORESTART /NOCANCEL /SP-",
+    "ordem": 17,
+    "check_registry": "^Git(\\s|$)",
+    "check_path": "C:\\Program Files\\Git\\cmd\\git.exe",
+    "create_shortcut": false
+  },
+  {
+    "id": "python_3",
+    "nome": "Python 3 (x64)",
+    "aliases": [
+      "python x64 3",
+      "python 3",
+      "python"
+    ],
+    "categoria": "Runtime / Base",
+    "winget_id": "Python.Python.3.13",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Python 3 x64 oficial (instalado para todos usuários e adicionado ao PATH).",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*python-3.*-amd64.exe",
+    "args_ps1": "/quiet InstallAllUsers=1 PrependPath=1 Include_test=0",
+    "ordem": 14,
+    "check_registry": "Python\\s+3\\.\\d+",
+    "check_path": "C:\\Program Files\\Python3*\\python.exe",
+    "create_shortcut": false
+  },
+  {
+    "id": "vscode",
+    "nome": "Visual Studio Code",
+    "aliases": [
+      "visual studio code",
+      "vscode",
+      "vs code"
+    ],
+    "categoria": "IDE / Editor",
+    "winget_id": "Microsoft.VisualStudioCode",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Instalador System/User Windows x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*VSCode*Setup-x64-*.exe",
+    "args_ps1": "/VERYSILENT /MERGETASKS=!runcode,addcontextmenufiles,addcontextmenufolders,addtopath",
+    "ordem": 30,
+    "check_registry": "Microsoft\\s+Visual\\s+Studio\\s+Code",
+    "check_path": "C:\\Program Files\\Microsoft VS Code\\Code.exe;C:\\Users\\*\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe",
+    "create_shortcut": true
+  },
+  {
+    "id": "notepadpp",
+    "nome": "Notepad++",
+    "aliases": [
+      "notepad++",
+      "notepad ++",
+      "notepad plus plus"
+    ],
+    "categoria": "IDE / Editor",
+    "winget_id": "Notepad++.Notepad++",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Notepad++ x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*npp.*.Installer.x64.exe",
+    "args_ps1": "/S",
+    "ordem": 32,
+    "check_registry": "Notepad\\+\\+",
+    "check_path": "C:\\Program Files\\Notepad++\\notepad++.exe",
+    "create_shortcut": true
+  },
+  {
+    "id": "7zip",
+    "nome": "7-Zip",
+    "aliases": [
+      "7-zip",
+      "7zip",
+      "7 zip"
+    ],
+    "categoria": "Básico / Ninite",
+    "winget_id": "7zip.7zip",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Compactador de arquivos 7-Zip x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*7z*-x64.exe",
+    "args_ps1": "/S",
+    "ordem": 90,
+    "check_registry": "7-Zip",
+    "check_path": "C:\\Program Files\\7-Zip\\7z.exe",
+    "create_shortcut": false
+  },
+  {
+    "id": "chrome",
+    "nome": "Google Chrome",
+    "aliases": [
+      "chrome",
+      "google chrome"
+    ],
+    "categoria": "Básico / Ninite",
+    "winget_id": "Google.Chrome",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Google Chrome Enterprise x64 MSI.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*googlechromestandaloneenterprise64.msi",
+    "args_ps1": "/qn /norestart",
+    "ordem": 91,
+    "check_registry": "Google\\s+Chrome",
+    "check_path": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "create_shortcut": true
+  },
+  {
+    "id": "rstudio",
+    "nome": "RStudio",
+    "aliases": [
+      "rstudio",
+      "r studio"
+    ],
+    "categoria": "IDE / Editor",
+    "winget_id": "Posit.RStudio",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "RStudio Desktop gratuito.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*RStudio-*.exe",
+    "args_ps1": "/allusers /S",
+    "ordem": 42,
+    "check_registry": "RStudio",
+    "check_path": "C:\\Program Files\\RStudio\\rstudio.exe;C:\\Program Files\\RStudio\\bin\\rstudio.exe;C:\\Users\\*\\AppData\\Local\\Programs\\RStudio\\rstudio.exe",
+    "create_shortcut": true
+  },
+  {
+    "id": "kicad",
+    "nome": "KiCad",
+    "aliases": [
+      "kicad"
+    ],
+    "categoria": "Engenharia / Modelagem",
+    "winget_id": "KiCad.KiCad",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Instalador oficial Windows x64.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*kicad-*-x86_64.exe",
+    "args_ps1": "/S /allusers",
+    "ordem": 72,
+    "check_registry": "KiCad",
+    "check_path": "C:\\Program Files\\KiCad\\*\\bin\\kicad.exe;C:\\Program Files\\KiCad\\bin\\kicad.exe;C:\\Users\\*\\AppData\\Local\\Programs\\KiCad\\*\\bin\\kicad.exe",
+    "create_shortcut": true
+  },
+  {
+    "id": "argouml",
+    "nome": "ArgoUML 0.34",
+    "aliases": [
+      "argouml",
+      "argo uml",
+      "argo uml 0.34",
+      "argouml 0.34"
+    ],
+    "categoria": "Engenharia / Modelagem",
+    "winget_id": "",
+    "url_fallback": "https://argouml-tigris-org.github.io/tigris/argouml/",
+    "nome_preferido": "ArgoUML-0.34-setup.exe",
+    "filtro": "ArgoUML-0\\.34.*setup\\.exe",
+    "nota": "Extraído automaticamente para C:\\Tools\\ArgoUML usando o Java 64-bit instalado (evita pedido de Java 32-bit).",
+    "fase_ps1": "portatil",
+    "padrao_arquivo": "*ArgoUML-0.34*.*",
+    "args_ps1": "",
+    "ordem": 61,
+    "portable": {
+      "tipo": "argouml_extract",
+      "destino": "C:\\Tools\\ArgoUML",
+      "add_path": ""
+    },
+    "check_path": "C:\\Tools\\ArgoUML\\argouml.jar;C:\\Tools\\ArgoUML\\*\\argouml.jar;C:\\Program Files (x86)\\ArgoUML\\argouml.jar;C:\\Program Files\\ArgoUML\\argouml.jar",
+    "check_registry": "ArgoUML",
+    "create_shortcut": true,
+    "shortcut_path": "C:\\Tools\\ArgoUML\\ArgoUML.bat"
+  },
+  {
+    "id": "autocad",
+    "nome": "AutoCAD",
+    "aliases": [
+      "autocad",
+      "auto cad"
+    ],
+    "categoria": "Manuais / Licença",
+    "winget_id": "",
+    "url_fallback": "",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Requer conta/licença educacional Autodesk.",
+    "fase_ps1": "manual",
+    "padrao_arquivo": "*AutoCAD*.exe",
+    "args_ps1": "",
+    "ordem": 111,
+    "check_registry": "AutoCAD",
+    "check_path": "C:\\Program Files\\Autodesk\\AutoCAD*\\acad.exe",
+    "create_shortcut": true
+  }
+]

@@ -19,6 +19,7 @@ logger = logging.getLogger("labsync.config")
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 CATALOGO_PATH = DATA_DIR / "catalogo_softwares.json"
+CATALOGO_EXAMPLE_PATH = DATA_DIR / "catalogo_softwares.example.json"
 FLEET_DB_PATH = DATA_DIR / "fleet.db"
 FLEET_SECRET_PATH = DATA_DIR / "fleet.secret"
 FLEET_ADMIN_TOKEN_PATH = DATA_DIR / "fleet_admin.token"
