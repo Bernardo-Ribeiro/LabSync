@@ -188,6 +188,31 @@ class TestFleetDB(unittest.TestCase):
         xss_pc = self.db.upsert_machine({"id": "pc');alert(1)//", "hostname": "PC'TEST"})
         self.assertRegex(xss_pc["id"], r"^[a-z0-9_]+$")
 
+    def test_multilevel_floors_sorting_and_bulk_move(self) -> None:
+        bloco = self.db.create_location("Bloco A", "category", parent_id="global")
+        andar2 = self.db.create_location("2º Andar", "category", parent_id=bloco["id"])
+        lab204 = self.db.create_location("Lab 204", "room", parent_id=andar2["id"])
+        lab205 = self.db.create_location("Lab 205", "room", parent_id=andar2["id"])
+
+        m1 = self.db.upsert_machine({"hostname": "PC-10", "ip_address": "192.168.0.10", "location_id": lab204["id"]})
+        m2 = self.db.upsert_machine({"hostname": "PC-02", "ip_address": "192.168.0.2", "location_id": lab204["id"]})
+
+        # Ordenação natural por IPv4 (192.168.0.2 antes de 192.168.0.10) e caminho completo
+        by_ip = self.db.query_machines(category_id=bloco["id"], sort_by="ip", sort_dir="asc")
+        self.assertEqual([x["hostname"] for x in by_ip["items"]], ["PC-02", "PC-10"])
+        self.assertEqual(by_ip["items"][0]["location_path"], "Bloco A › 2º Andar › Lab 204")
+
+        # Ordenação decrescente por hostname
+        by_host_desc = self.db.query_machines(category_id=andar2["id"], sort_by="hostname", sort_dir="desc")
+        self.assertEqual([x["hostname"] for x in by_host_desc["items"]], ["PC-10", "PC-02"])
+
+        # Mover em lote para Lab 205
+        moved = self.db.move_machines([m1["id"], m2["id"]], lab205["id"])
+        self.assertEqual(moved, 2)
+        in_205 = self.db.query_machines(room_id=lab205["id"])
+        self.assertEqual(in_205["total"], 2)
+        self.assertEqual(in_205["items"][0]["location_path"], "Bloco A › 2º Andar › Lab 205")
+
 
 if __name__ == "__main__":
     unittest.main()

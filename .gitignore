@@ -18,6 +18,7 @@ data/fleet.db-wal
 data/fleet.db-shm
 data/fleet.secret
 data/fleet_admin.token
+data/fleet_admin.hash
 config.local.json
 .env
 .env.*

@@ -84,16 +84,69 @@ class FleetWakeDispatcher:
         url = f"http://{ip_res}:{port_res}/wake/"
         return self._sender(url, headers, body, self.wake_timeout)
 
+    def send_rescan(
+        self,
+        ip_address: str,
+        agent_port: int,
+        machine_id: str,
+        server_url: str,
+    ) -> tuple[bool, str]:
+        """Envia comando assinado action='rescan' para o agente re-escanear softwares instalados."""
+        return self.send_wake(
+            ip_address,
+            agent_port,
+            {
+                "action": "rescan",
+                "machine_id": machine_id,
+                "server_url": server_url,
+            },
+        )
+
+    def dispatch_rescan_async(
+        self,
+        machines: list[dict[str, Any]],
+        server_url: str,
+        max_concurrent: int = 5,
+        on_result: Callable[[dict[str, Any], bool, str], None] | None = None,
+    ) -> None:
+        """Dispara varreduras de inventário em lote com semáforo de concorrência."""
+        conc = max(1, min(20, int(max_concurrent or 5)))
+
+        def _run() -> None:
+            sem = threading.Semaphore(conc)
+            threads: list[threading.Thread] = []
+
+            def _scan_one(m: dict[str, Any]) -> None:
+                with sem:
+                    ok, msg = self.send_rescan(
+                        str(m.get("ip_address") or ""),
+                        int(m.get("agent_port") or DEFAULT_AGENT_PORT),
+                        str(m.get("id") or ""),
+                        server_url,
+                    )
+                    if on_result:
+                        on_result(m, ok, msg)
+
+            for m in machines:
+                th = threading.Thread(target=_scan_one, args=(m,), daemon=True)
+                threads.append(th)
+                th.start()
+            for th in threads:
+                th.join()
+
+        threading.Thread(target=_run, daemon=True).start()
+
     def dispatch_deployment_async(
         self,
         deployment_id: str,
         server_url: str,
         on_update: Callable[[dict[str, Any]], None] | None = None,
+        on_log: Callable[[str], None] | None = None,
     ) -> None:
         """Dispara sinais /wake respeitando max_concurrent do deployment em thread em segundo plano."""
         t = threading.Thread(
             target=self._run_deployment,
-            args=(deployment_id, server_url, on_update),
+            args=(deployment_id, server_url, on_update, on_log),
             daemon=True,
         )
         t.start()
@@ -103,6 +156,7 @@ class FleetWakeDispatcher:
         deployment_id: str,
         server_url: str,
         on_update: Callable[[dict[str, Any]], None] | None = None,
+        on_log: Callable[[str], None] | None = None,
     ) -> None:
         dep = self.db.get_deployment(deployment_id)
         if not dep:
@@ -114,8 +168,11 @@ class FleetWakeDispatcher:
 
         def _wake_one(target: dict[str, Any]) -> None:
             mid = target["machine_id"]
+            host_lbl = target.get("hostname") or mid
             with sem:
                 self.db.update_deployment_target(deployment_id, mid, "waking")
+                if on_log:
+                    on_log(f"[Wake] Acordando {host_lbl} ({target.get('ip_address')}:{target.get('agent_port') or DEFAULT_AGENT_PORT})...")
                 ok, msg = self.send_wake(
                     target.get("ip_address", ""),
                     int(target.get("agent_port") or DEFAULT_AGENT_PORT),
@@ -129,8 +186,12 @@ class FleetWakeDispatcher:
                 )
                 if ok:
                     self.db.update_deployment_target(deployment_id, mid, "running")
+                    if on_log:
+                        on_log(f"[Wake] {host_lbl} acordado com sucesso (entrando na Bancada ao vivo).")
                 else:
                     self.db.update_deployment_target(deployment_id, mid, "unreachable", error=msg)
+                    if on_log:
+                        on_log(f"[Wake] {host_lbl} inacessível: {msg}")
                 if on_update:
                     updated = self.db.get_deployment(deployment_id)
                     if updated:

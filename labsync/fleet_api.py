@@ -67,7 +67,7 @@ def _is_admin_authenticated(handler: Any) -> tuple[bool, bool]:
     """
     src_ip = _client_ip(handler)
     hdr_tok = (handler.headers.get("X-LabSync-Admin-Token") or "").strip()
-    if hdr_tok and STATE.fleet_admin_token and hmac.compare_digest(hdr_tok, STATE.fleet_admin_token):
+    if hdr_tok and STATE.verify_admin_credential(hdr_tok):
         return True, False
     sid = _read_session_cookie(handler)
     if sid and STATE.fleet_admin_sessions.is_valid(sid):
@@ -141,6 +141,7 @@ def handle_fleet_get(handler: Any, parsed: ParseResult) -> bool:
                 "authenticated": ok_auth,
                 "local_access": is_local,
                 "requires_login": not ok_auth,
+                "has_password": STATE.has_admin_password(),
             }
         )
         return True
@@ -186,6 +187,8 @@ def handle_fleet_get(handler: Any, parsed: ParseResult) -> bool:
             compliance=_first_q(qs, "compliance"),
             page=page,
             page_size=page_size,
+            sort_by=_first_q(qs, "sort_by", "hostname") or "hostname",
+            sort_dir=_first_q(qs, "sort_dir", "asc") or "asc",
         )
         handler._send_json({"ok": True, **res})
         return True
@@ -214,6 +217,12 @@ def handle_fleet_get(handler: Any, parsed: ParseResult) -> bool:
         except ValueError:
             limit = 50
         handler._send_json({"ok": True, "logs": db.list_audit_logs(limit=limit)})
+        return True
+
+    if path == "/api/fleet/logs":
+        with STATE.lock:
+            logs_copy = list(STATE.fleet_logs[-150:])
+        handler._send_json({"ok": True, "logs": logs_copy})
         return True
 
     if path == "/api/fleet/agent-script.ps1":
@@ -265,6 +274,7 @@ def handle_fleet_post(handler: Any, parsed: ParseResult) -> bool:
         )
         if not ok_sig:
             db.record_audit("agent_unauth", "hmac_rejected", "endpoint", path, err_sig, src_ip)
+            STATE.fleet_log(f"[Segurança] Assinatura HMAC rejeitada em {path} ({src_ip}): {err_sig}")
             handler._send_json({"ok": False, "error": err_sig}, HTTPStatus.UNAUTHORIZED)
             return True
 
@@ -279,11 +289,24 @@ def handle_fleet_post(handler: Any, parsed: ParseResult) -> bool:
 
         if path == "/api/fleet/agent/checkin":
             res = db.process_agent_checkin(data, source_ip=src_ip)
+            host_lbl = str(data.get("hostname") or res["machine_id"])
+            ip_lbl = str(data.get("ip_address") or src_ip)
+            if isinstance(data.get("installed"), list):
+                valid_cnt = sum(1 for it in data["installed"] if isinstance(it, dict) and isinstance(it.get("software_id"), str) and it.get("software_id", "").strip())
+                bad_cnt = len(data["installed"]) - valid_cnt
+                extra = f" ({bad_cnt} item(ns) inválido(s) ignorado(s) — atualize o LabSyncAgent.ps1!)" if bad_cnt else ""
+                STATE.fleet_log(f"[Check-in] {host_lbl} ({ip_lbl}): inventário completo recebido — {valid_cnt} software(s) detectado(s).{extra}")
+            elif res.get("needs_full_inventory"):
+                STATE.fleet_log(f"[Check-in] {host_lbl} ({ip_lbl}): conectado; solicitando envio completo do inventário...")
+            else:
+                STATE.fleet_log(f"[Check-in] {host_lbl} ({ip_lbl}): check-in leve aceito (inventário inalterado).")
             STATE.emit("fleet_update", {"event": "checkin", "machine_id": res["machine_id"]})
             handler._send_json(res)
             return True
 
         res = db.process_agent_heartbeat(data, source_ip=src_ip)
+        host_hb = str(data.get("machine_id") or data.get("smbios_uuid") or src_ip)
+        STATE.fleet_log(f"[Heartbeat] {host_hb} ({src_ip}): dormente (needs_checkin={res.get('needs_checkin')}, wake_now={res.get('wake_now')}).")
         handler._send_json(res)
         return True
 
@@ -298,15 +321,18 @@ def handle_fleet_post(handler: Any, parsed: ParseResult) -> bool:
         except (ValueError, json.JSONDecodeError):
             handler._send_json({"ok": False, "error": "JSON inválido."}, HTTPStatus.BAD_REQUEST)
             return True
-        token = str(body.get("token") or "").strip() if isinstance(body, dict) else ""
-        if not token or not hmac.compare_digest(token, STATE.fleet_admin_token):
-            db.record_audit("operador_unauth", "admin_login_failed", "auth", "fleet", "token inválido", src_ip)
-            handler._send_json({"ok": False, "error": "Token administrativo inválido."}, HTTPStatus.UNAUTHORIZED)
+        raw_cred = ""
+        if isinstance(body, dict):
+            raw_cred = str(body.get("password") or body.get("token") or "")
+        if not STATE.verify_admin_credential(raw_cred):
+            db.record_audit("operador_unauth", "admin_login_failed", "auth", "fleet", "credencial inválida", src_ip)
+            handler._send_json({"ok": False, "error": "Senha ou token administrativo inválido."}, HTTPStatus.UNAUTHORIZED)
             return True
         sid = STATE.fleet_admin_sessions.create_session()
         db.record_audit("operador", "admin_login_ok", "auth", "fleet", "sessão criada", src_ip)
         secure_attr = "; Secure" if _is_https_request(handler) else ""
-        cookie_val = f"{ADMIN_COOKIE_NAME}={sid}; HttpOnly; SameSite=Strict{secure_attr}; Path=/api/fleet; Max-Age=28800"
+        # Cookie de sessão (sem Max-Age): expira ao fechar o navegador e só vive em memória no servidor
+        cookie_val = f"{ADMIN_COOKIE_NAME}={sid}; HttpOnly; SameSite=Strict{secure_attr}; Path=/api/fleet"
         handler._send_json({"ok": True, "authenticated": True}, extra_headers={"Set-Cookie": cookie_val})
         return True
 
@@ -483,6 +509,21 @@ def handle_fleet_post(handler: Any, parsed: ParseResult) -> bool:
         handler._send_json({"ok": True})
         return True
 
+    if path == "/api/fleet/machines/move":
+        machine_ids = data.get("machine_ids") if isinstance(data.get("machine_ids"), list) else []
+        location_id = str(data.get("location_id") or "").strip()
+        try:
+            moved = db.move_machines([str(m) for m in machine_ids], location_id)
+            loc = db.get_location(location_id)
+            loc_name = loc["name"] if loc else location_id
+            db.record_audit("operador", "move_machines", "location", location_id, f"movidas={moved}", src_ip)
+            STATE.fleet_log(f"[Frota] {moved} máquina(s) movida(s) para '{loc_name}'.")
+            STATE.emit("fleet_update", {"event": "move_machines", "location_id": location_id})
+            handler._send_json({"ok": True, "moved": moved, "location_id": location_id})
+        except ValueError as exc:
+            handler._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
+        return True
+
     if path == "/api/fleet/machines/overrides":
         mid = str(data.get("machine_id") or "").strip()
         rules = data.get("rules") if isinstance(data.get("rules"), dict) else {}
@@ -501,6 +542,89 @@ def handle_fleet_post(handler: Any, parsed: ParseResult) -> bool:
             handler._send_json({"ok": True, **resolved})
         except ValueError as exc:
             handler._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
+        return True
+
+    if path == "/api/fleet/rescan":
+        single_id = str(data.get("machine_id") or "").strip()
+        machine_ids = data.get("machine_ids") if isinstance(data.get("machine_ids"), list) else []
+        scope_type = str(data.get("scope_type") or "").strip().lower()
+        scope_id = str(data.get("scope_id") or "").strip()
+        try:
+            max_concurrent = int(data.get("max_concurrent") if data.get("max_concurrent") is not None else 5)
+        except (TypeError, ValueError):
+            handler._send_json({"ok": False, "error": "Parâmetro max_concurrent inválido."}, HTTPStatus.BAD_REQUEST)
+            return True
+
+        target_machines: list[dict[str, Any]] = []
+        if single_id:
+            m = db.get_machine(single_id)
+            if m:
+                target_machines.append(m)
+        elif machine_ids:
+            for mid in machine_ids:
+                m = db.get_machine(str(mid).strip())
+                if m:
+                    target_machines.append(m)
+        elif scope_type in ("room", "category", "global"):
+            target_machines = db.list_machines_for_scope(scope_type, scope_id)
+
+        if not target_machines:
+            handler._send_json({"ok": False, "error": "Nenhuma máquina encontrada para varredura."}, HTTPStatus.BAD_REQUEST)
+            return True
+
+        server_url = handler._server_base_url()
+        db.record_audit(
+            "operador",
+            "fleet_rescan",
+            "machine" if len(target_machines) == 1 else (scope_type or "machines"),
+            target_machines[0]["id"] if len(target_machines) == 1 else (scope_id or str(len(target_machines))),
+            f"alvos={len(target_machines)}",
+            src_ip,
+        )
+
+        if len(target_machines) == 1:
+            m = target_machines[0]
+            STATE.fleet_log(f"[Varredura] Acionando {m['hostname']} ({m.get('ip_address')}:{m.get('agent_port', DEFAULT_AGENT_PORT)})...")
+            ok_scan, msg_scan = STATE.fleet_dispatcher.send_rescan(
+                str(m.get("ip_address") or ""),
+                int(m.get("agent_port") or DEFAULT_AGENT_PORT),
+                m["id"],
+                server_url,
+            )
+            if not ok_scan:
+                STATE.fleet_log(f"[Varredura] FALHA em {m['hostname']}: {msg_scan}")
+                handler._send_json(
+                    {
+                        "ok": False,
+                        "machine_id": m["id"],
+                        "hostname": m["hostname"],
+                        "error": f"Não foi possível acionar {m['hostname']}: {msg_scan}",
+                    },
+                    HTTPStatus.BAD_GATEWAY,
+                )
+                return True
+            STATE.fleet_log(f"[Varredura] {m['hostname']} aceitou o comando; aguardando inventário...")
+            handler._send_json(
+                {
+                    "ok": True,
+                    "count": 1,
+                    "async": False,
+                    "machine_id": m["id"],
+                    "hostname": m["hostname"],
+                }
+            )
+            return True
+
+        STATE.fleet_log(f"[Varredura] Disparando varredura em lote para {len(target_machines)} máquina(s)...")
+        STATE.fleet_dispatcher.dispatch_rescan_async(
+            target_machines,
+            server_url,
+            max_concurrent=max_concurrent,
+            on_result=lambda m, ok_r, msg_r: STATE.fleet_log(
+                f"[Varredura] {m['hostname']}: {'comando aceito' if ok_r else 'FALHA — ' + msg_r}"
+            ),
+        )
+        handler._send_json({"ok": True, "count": len(target_machines), "async": True})
         return True
 
     if path == "/api/fleet/deploy":
@@ -523,6 +647,8 @@ def handle_fleet_post(handler: Any, parsed: ParseResult) -> bool:
                     target_machines.append(m)
         elif scope_type in ("room", "category") and scope_id:
             target_machines = db.list_machines_for_scope(scope_type, scope_id)
+        elif scope_type == "global":
+            target_machines = db.list_machines_for_scope("global", "global")
         else:
             handler._send_json({"ok": False, "error": "Escopo de implantação inválido."}, HTTPStatus.BAD_REQUEST)
             return True
@@ -555,10 +681,12 @@ def handle_fleet_post(handler: Any, parsed: ParseResult) -> bool:
             src_ip,
         )
         server_url = handler._server_base_url()
+        STATE.fleet_log(f"[Implantação] Fila '{dep_name}' iniciada para {len(targets)} máquina(s) (concorrência: {dep['max_concurrent']}).")
         STATE.fleet_dispatcher.dispatch_deployment_async(
             dep["id"],
             server_url,
             on_update=lambda updated: STATE.emit("fleet_update", {"event": "deployment", "deployment": updated}),
+            on_log=STATE.fleet_log,
         )
         STATE.emit("fleet_update", {"event": "deployment", "deployment": dep})
         handler._send_json({"ok": True, "deployment": dep})

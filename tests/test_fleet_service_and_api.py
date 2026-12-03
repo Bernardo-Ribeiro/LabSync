@@ -17,7 +17,13 @@ from urllib.request import Request, urlopen
 from labsync.config import APP_CONFIG
 from labsync.fleet_db import FleetDB
 from labsync.fleet_dispatcher import WAKE_HMAC_CONTEXT, FleetWakeDispatcher
-from labsync.fleet_security import AdminSessionManager, NonceCache, sign_payload, verify_payload
+from labsync.fleet_security import (
+    AdminSessionManager,
+    NonceCache,
+    hash_admin_password,
+    sign_payload,
+    verify_payload,
+)
 from labsync.fleet_windows_service import (
     gerar_agente_servico_ps1,
     gerar_desinstalador_servico_bat,
@@ -97,6 +103,18 @@ class TestFleetServiceAndAPI(unittest.TestCase):
         self.assertIn("Remove-NetFirewallRule", bat_uninst)
         self.assertIn("SecurityProtocolType]::Tls12", ps1)
         self.assertIn("RawContentStream", ps1)
+        # Não envolve ConvertFrom-Json em @(...) (bug de array aninhado no PowerShell 5.1)
+        self.assertNotIn("@([System.Text.Encoding]::UTF8.GetString", ps1)
+        self.assertIn("Registry::HKEY_USERS\\*\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall", ps1)
+        self.assertIn('Send-BootCheckin -ForceFull', ps1)
+        self.assertIn('@("wake", "rescan")', ps1)
+        self.assertIn("-MultipleInstances IgnoreNew", bat_inst)
+        self.assertIn("Stop-ScheduledTask -TaskName 'LabSyncAgent'", bat_inst)
+        self.assertIn("$_.ProcessId -ne $PID", bat_inst)
+        # Nunca usa \" dentro de powershell -Command "..." no cmd.exe (quebra aspas)
+        for line in bat_inst.splitlines():
+            if line.strip().lower().startswith("powershell"):
+                self.assertNotIn('\\"', line)
 
     def test_windows_service_https_dns_and_explicit_firewall_ip(self) -> None:
         # Domínio DNS sem firewall_ip deve resolver IPv4 em tempo de instalação no Windows
@@ -134,19 +152,22 @@ class TestFleetServiceAndAPI(unittest.TestCase):
             old_trust = STATE.trust_proxy
             old_host = STATE.server_host
             old_token = STATE.fleet_admin_token
+            old_hash = STATE.fleet_admin_password_hash
+            old_hash_path = STATE.fleet_admin_hash_path
             old_sessions = STATE.fleet_admin_sessions
             old_cfg_url = APP_CONFIG.get("server_url")
             old_cfg_ip = APP_CONFIG.get("server_ip")
 
             test_db = FleetDB(Path(td) / "fleet.db")
             test_secret = "c" * 64
-            test_admin_token = "d" * 32
+            test_admin_password = "SenhaTI-LabSync#2026"
             STATE.fleet_db = test_db
             STATE.fleet_secret = test_secret
             STATE.fleet_dispatcher = FleetWakeDispatcher(test_db, test_secret)
             STATE.trust_proxy = True
             STATE.server_host = "127.0.0.1"
-            STATE.fleet_admin_token = test_admin_token
+            STATE.fleet_admin_hash_path = Path(td) / "fleet_admin.hash"
+            STATE.fleet_admin_password_hash = hash_admin_password(test_admin_password, iterations=20_000)
             STATE.fleet_admin_sessions = AdminSessionManager()
             APP_CONFIG["server_url"] = ""
             APP_CONFIG["server_ip"] = ""
@@ -179,7 +200,7 @@ class TestFleetServiceAndAPI(unittest.TestCase):
                 # 2. Origin http:// em requisição HTTPS deve ser bloqueado (403)
                 req_downgrade = Request(
                     f"{base}/api/fleet/admin/login",
-                    data=json.dumps({"token": test_admin_token}).encode(),
+                    data=json.dumps({"password": test_admin_password}).encode(),
                     headers={
                         **proxy_hdrs,
                         "Content-Type": "application/json",
@@ -193,10 +214,10 @@ class TestFleetServiceAndAPI(unittest.TestCase):
                 self.assertEqual(ctx_down.exception.code, 403)
                 ctx_down.exception.close()
 
-                # 3. Login HTTPS válido define cookie Secure e registra o último salto do X-Forwarded-For na auditoria
+                # 3. Login HTTPS válido define cookie de sessão Secure (sem Max-Age) e registra o último salto do X-Forwarded-For
                 req_login = Request(
                     f"{base}/api/fleet/admin/login",
-                    data=json.dumps({"token": test_admin_token}).encode(),
+                    data=json.dumps({"password": test_admin_password}).encode(),
                     headers={
                         **proxy_hdrs,
                         "Content-Type": "application/json",
@@ -210,6 +231,7 @@ class TestFleetServiceAndAPI(unittest.TestCase):
                     self.assertIn("HttpOnly", set_cookie)
                     self.assertIn("SameSite=Strict", set_cookie)
                     self.assertIn("Secure", set_cookie)
+                    self.assertNotIn("Max-Age", set_cookie)
                     cookie_pair = set_cookie.split(";", 1)[0]
 
                 audit = test_db.list_audit_logs(limit=5)
@@ -250,6 +272,8 @@ class TestFleetServiceAndAPI(unittest.TestCase):
                 STATE.trust_proxy = old_trust
                 STATE.server_host = old_host
                 STATE.fleet_admin_token = old_token
+                STATE.fleet_admin_password_hash = old_hash
+                STATE.fleet_admin_hash_path = old_hash_path
                 STATE.fleet_admin_sessions = old_sessions
                 if old_cfg_url is None:
                     APP_CONFIG.pop("server_url", None)
@@ -294,6 +318,13 @@ class TestFleetServiceAndAPI(unittest.TestCase):
                     context=WAKE_HMAC_CONTEXT,
                 )
                 self.assertTrue(v_ok, v_err)
+
+                # Comando rescan assinado com HMAC
+                ok_scan, err_scan = disp.send_rescan("192.168.10.55", 8766, "pc_1", "https://labsync.campus.local")
+                self.assertTrue(ok_scan, err_scan)
+                self.assertEqual(len(sent), 2)
+                _, _, scan_body = sent[1]
+                self.assertEqual(json.loads(scan_body.decode())["action"], "rescan")
             finally:
                 db.close()
 
@@ -390,11 +421,27 @@ class TestFleetServiceAndAPI(unittest.TestCase):
                     self.assertTrue(res["ok"])
                     self.assertFalse(res["needs_full_inventory"])
 
-                # 4. Consulta paginada server-side
+                # 4. Consulta paginada server-side e logs de console da frota
                 with urlopen(f"{base}/api/fleet/machines?room_id={room['id']}&page=1&page_size=10") as r:
                     listed = json.loads(r.read().decode())
                     self.assertEqual(listed["total"], 1)
                     self.assertEqual(listed["items"][0]["hostname"], "LAB10-01")
+
+                with urlopen(f"{base}/api/fleet/logs") as r:
+                    flogs = json.loads(r.read().decode())
+                    self.assertTrue(flogs["ok"])
+                    self.assertTrue(any("LAB10-01" in ln for ln in flogs["logs"]))
+
+                # Sincronização Bancada -> Frota atualiza inventário na máquina correspondente
+                synced = test_db.sync_inventory_from_workbench(
+                    "LAB10-01",
+                    ["git", "vscode"],
+                    detected_map={"git": r"C:\Program Files\Git\cmd\git.exe", "vscode": "VS Code"},
+                )
+                self.assertIsNotNone(synced)
+                self.assertEqual(synced["installed_count"], 2)
+                det = test_db.resolve_effective_softwares(synced["machine_id"])
+                self.assertEqual(det["installed_ids"], ["git", "vscode"])
 
                 # 5. GET /api/fleet/agent-kit é bloqueado (405); apenas POST autenticado retorna o kit
                 with self.assertRaises(HTTPError) as ctx_kit_get:

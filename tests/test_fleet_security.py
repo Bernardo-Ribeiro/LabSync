@@ -15,11 +15,15 @@ from labsync.fleet_security import (
     AdminSessionManager,
     NonceCache,
     ensure_fleet_secret,
+    hash_admin_password,
+    load_admin_password_hash,
+    save_admin_password_hash,
     sign_payload,
     validate_agent_port,
     validate_fleet_secret,
     validate_lan_ipv4,
     validate_server_url,
+    verify_admin_password,
     verify_payload,
 )
 
@@ -167,6 +171,24 @@ class TestFleetSecurity(unittest.TestCase):
         self.assertTrue(sm.is_valid(sid))
         sm.revoke(sid)
         self.assertFalse(sm.is_valid(sid))
+
+    def test_admin_password_pbkdf2_hash_and_file_storage(self) -> None:
+        with self.assertRaises(ValueError):
+            hash_admin_password("curta")
+        h1 = hash_admin_password("SenhaForte#2026", iterations=20_000)
+        h2 = hash_admin_password("SenhaForte#2026", iterations=20_000)
+        self.assertNotEqual(h1, h2)
+        self.assertNotIn("SenhaForte#2026", h1)
+        self.assertTrue(verify_admin_password("SenhaForte#2026", h1))
+        self.assertFalse(verify_admin_password("OutraSenha#2026", h1))
+
+        with tempfile.TemporaryDirectory() as td:
+            hp = Path(td) / "fleet_admin.hash"
+            saved = save_admin_password_hash(hp, "MinhaSenhaTI#2026")
+            self.assertEqual(load_admin_password_hash(hp), saved)
+            self.assertEqual(os.stat(hp).st_mode & 0o777, 0o600)
+            self.assertNotIn("MinhaSenhaTI#2026", hp.read_text(encoding="utf-8"))
+            self.assertTrue(verify_admin_password("MinhaSenhaTI#2026", load_admin_password_hash(hp)))
 
 
 if __name__ == "__main__":

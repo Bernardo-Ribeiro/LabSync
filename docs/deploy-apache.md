@@ -56,11 +56,13 @@ sudo systemctl enable --now labsync
 sudo systemctl status labsync
 ```
 
-Para consultar o token administrativo da aba **Frota** (gerado automaticamente com permissão `0600`):
+Para definir a **senha do operador TI** da aba **Frota** (salva somente o hash PBKDF2 em `data/fleet_admin.hash` com permissão `0600`, sem guardar texto puro nem persistir sessões):
 
 ```bash
-sudo cat /opt/labsync/data/fleet_admin.token
+sudo -u labsync python3 /opt/labsync/app.py --set-password
 ```
+
+*(Caso não defina uma senha, o fallback continua sendo o token automático em `/opt/labsync/data/fleet_admin.token`.)*
 
 ---
 

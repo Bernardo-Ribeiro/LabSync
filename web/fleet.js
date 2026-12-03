@@ -1,15 +1,23 @@
-/* Frota (Hierarquia Global -> Categorias -> Salas + Paginação Server-Side + Kit Serviço Windows) */
+/* Frota (Hierarquia Multi-nível Campus/Andar/Sala + Visão Agrupada + Ordenação Server-Side + Drawer + Kit Windows) */
 
 let FLEET_LOCATIONS = [];
 let FLEET_SELECTED_LOC = "global";
+let FLEET_ONLY_UNASSIGNED = false;
+let FLEET_ASSIGN_CANDIDATES = [];
+let FLEET_ASSIGN_SELECTED = new Set();
+let FLEET_COLLAPSED = new Set();
 let FLEET_PAGE = 1;
 let FLEET_TOTAL_PAGES = 1;
 let FLEET_PAGE_ITEMS = [];
 let FLEET_SELECTED_MACHINES = new Set();
+let FLEET_SORT = { by: "hostname", dir: "asc" };
+let FLEET_VIEW_MODE = "table"; // 'table' | 'grouped'
 let FLEET_SEARCH_TIMER = null;
-let FLEET_PROFILE_CTX = null; // { mode: 'location'|'machine', id, inherited: Set, rules: Object }
+let FLEET_PROFILE_CTX = null; // { mode: 'location'|'machine', id, inherited: Set, rules: Object, installedMap?: Object }
+let FLEET_MACHINE_VIEW = null; // { machine, softwares, filter, sortBy, sortDir }
 let FLEET_AGENT_KIT = null;
 let FLEET_EVENTS_BOUND = false;
+let FLEET_LOGS_BUFFER = [];
 
 async function fleetFetch(url, options = {}) {
   const opts = { credentials: "same-origin", ...options };
@@ -29,35 +37,130 @@ async function fleetFetch(url, options = {}) {
   return resp;
 }
 
+function fecharMenuFrota() {
+  const menu = document.getElementById("fl-more-menu");
+  if (menu) menu.open = false;
+}
+
 async function autenticarOperadorFrota() {
-  const token = (document.getElementById("fl-auth-token")?.value || "").trim();
-  if (!token) return;
+  const password = document.getElementById("fl-auth-token")?.value || "";
+  if (!password) return;
   const resp = await fleetFetch("/api/fleet/admin/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token }),
+    body: JSON.stringify({ password }),
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok || !data.ok) {
-    toast(data.error || "Token administrativo inválido.", "fi-sr-exclamation");
+    toast(data.error || "Senha administrativa inválida.", "fi-sr-exclamation");
     return;
   }
   document.getElementById("modal-fleet-auth").close();
-  toast("Sessão administrativa TI autenticada.");
+  const wrap = document.getElementById("fl-logout-wrap");
+  if (wrap) wrap.style.display = "block";
+  toast("Acesso de operador TI liberado.");
   carregarFrota(true);
+}
+
+async function sairOperadorFrota() {
+  await fleetFetch("/api/fleet/admin/logout", { method: "POST" }).catch(() => {});
+  const wrap = document.getElementById("fl-logout-wrap");
+  if (wrap) wrap.style.display = "none";
+  toast("Sessão encerrada.");
+  carregarFrota(true);
+}
+
+async function atualizarEstadoAuthFrota() {
+  try {
+    const resp = await fleetFetch("/api/fleet/admin/status");
+    if (!resp.ok) return;
+    const st = await resp.json();
+    const wrap = document.getElementById("fl-logout-wrap");
+    if (wrap) wrap.style.display = st.authenticated && !st.local_access ? "block" : "none";
+  } catch (e) {}
+}
+
+function _handleMachineActionClick(e) {
+  const chk = e.target.closest("input[data-machine-check]");
+  if (chk) {
+    toggleMaquinaFrota(chk.dataset.machineCheck, chk.checked);
+    return;
+  }
+  const btn = e.target.closest("button[data-action][data-machine-id]");
+  if (btn) {
+    const action = btn.dataset.action;
+    const mid = btn.dataset.machineId;
+    if (!mid) return;
+    if (action === "profile") {
+      abrirPerfilMaquinaFrota(mid);
+    } else if (action === "rescan") {
+      varrerMaquinaFrota(mid);
+    } else if (action === "overrides") {
+      abrirModalOverridesMaquina(mid);
+    } else if (action === "edit") {
+      abrirModalEditarMaquinaFrota(mid);
+    } else if (action === "delete") {
+      const item = FLEET_PAGE_ITEMS.find((x) => x.id === mid);
+      excluirMaquinaFrota(mid, item ? item.hostname : mid);
+    }
+    return;
+  }
+  const grpBtn = e.target.closest("button[data-group-action][data-group-loc]");
+  if (grpBtn) {
+    e.preventDefault();
+    e.stopPropagation();
+    const act = grpBtn.dataset.groupAction;
+    const lid = grpBtn.dataset.groupLoc;
+    if (act === "rescan") {
+      varrerEscopoFrota(lid);
+    } else if (act === "deploy") {
+      dispararImplantacaoEscopo(lid);
+    } else if (act === "focus") {
+      selecionarLocalFrota(lid);
+    }
+  }
 }
 
 function _bindFleetDelegatedEvents() {
   if (FLEET_EVENTS_BOUND) return;
   FLEET_EVENTS_BOUND = true;
 
+  // Fecha menu overflow ao clicar fora
+  document.addEventListener("click", (e) => {
+    const menu = document.getElementById("fl-more-menu");
+    if (menu && menu.open && !menu.contains(e.target)) {
+      menu.open = false;
+    }
+  });
+
   const tree = document.getElementById("fl-tree");
   if (tree) {
     tree.addEventListener("click", (e) => {
+      const chev = e.target.closest("button[data-toggle-loc]");
+      if (chev) {
+        const lid = chev.dataset.toggleLoc;
+        if (FLEET_COLLAPSED.has(lid)) FLEET_COLLAPSED.delete(lid);
+        else FLEET_COLLAPSED.add(lid);
+        renderArvoreFrota();
+        return;
+      }
+      const addBtn = e.target.closest("button[data-add-child]");
+      if (addBtn) {
+        abrirModalNovaLocalizacao(addBtn.dataset.addChild);
+        return;
+      }
       const btn = e.target.closest("button[data-loc-id]");
-      if (!btn) return;
-      const locId = btn.dataset.locId;
-      if (locId) selecionarLocalFrota(locId);
+      if (btn && btn.dataset.locId) {
+        selecionarLocalFrota(btn.dataset.locId);
+      }
+    });
+  }
+
+  const crumb = document.getElementById("fl-breadcrumb");
+  if (crumb) {
+    crumb.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-crumb-id]");
+      if (btn && btn.dataset.crumbId) selecionarLocalFrota(btn.dataset.crumbId);
     });
   }
 
@@ -65,24 +168,18 @@ function _bindFleetDelegatedEvents() {
   if (tbody) {
     tbody.addEventListener("change", (e) => {
       const chk = e.target.closest("input[data-machine-check]");
-      if (!chk) return;
-      toggleMaquinaFrota(chk.dataset.machineCheck, chk.checked);
+      if (chk) toggleMaquinaFrota(chk.dataset.machineCheck, chk.checked);
     });
-    tbody.addEventListener("click", (e) => {
-      const btn = e.target.closest("button[data-action][data-machine-id]");
-      if (!btn) return;
-      const action = btn.dataset.action;
-      const mid = btn.dataset.machineId;
-      if (!mid) return;
-      if (action === "overrides") {
-        abrirModalOverridesMaquina(mid);
-      } else if (action === "edit") {
-        abrirModalEditarMaquinaFrota(mid);
-      } else if (action === "delete") {
-        const item = FLEET_PAGE_ITEMS.find((x) => x.id === mid);
-        excluirMaquinaFrota(mid, item ? item.hostname : mid);
-      }
+    tbody.addEventListener("click", _handleMachineActionClick);
+  }
+
+  const grpWrap = document.getElementById("fl-view-grouped");
+  if (grpWrap) {
+    grpWrap.addEventListener("change", (e) => {
+      const chk = e.target.closest("input[data-machine-check]");
+      if (chk) toggleMaquinaFrota(chk.dataset.machineCheck, chk.checked);
     });
+    grpWrap.addEventListener("click", _handleMachineActionClick);
   }
 
   const profList = document.getElementById("fl-prof-list");
@@ -98,9 +195,52 @@ function _bindFleetDelegatedEvents() {
 async function carregarFrota(resetPage = false) {
   _bindFleetDelegatedEvents();
   if (resetPage) FLEET_PAGE = 1;
+  await atualizarEstadoAuthFrota();
   await carregarFrotaLocalizacoes();
   await carregarFrotaMaquinas(FLEET_PAGE);
   await carregarFrotaDeployments();
+  await carregarLogsFrota();
+}
+
+async function carregarLogsFrota() {
+  try {
+    const resp = await fleetFetch("/api/fleet/logs");
+    if (!resp.ok) return;
+    const data = await resp.json();
+    FLEET_LOGS_BUFFER = Array.isArray(data.logs) ? data.logs : [];
+    renderConsoleFrota();
+  } catch (e) {}
+}
+
+function appendFleetLog(line) {
+  if (!line) return;
+  FLEET_LOGS_BUFFER.push(line);
+  if (FLEET_LOGS_BUFFER.length > 250) {
+    FLEET_LOGS_BUFFER = FLEET_LOGS_BUFFER.slice(-250);
+  }
+  renderConsoleFrota();
+}
+
+function limparConsoleFrota() {
+  FLEET_LOGS_BUFFER = [];
+  renderConsoleFrota();
+}
+
+function renderConsoleFrota() {
+  const el = document.getElementById("fl-console");
+  const badge = document.getElementById("fl-console-badge");
+  if (badge) {
+    const n = FLEET_LOGS_BUFFER.length;
+    badge.textContent = `${n} ${n === 1 ? "evento" : "eventos"}`;
+    badge.className = n > 0 ? "badge b-ok tabular" : "badge b-pendente tabular";
+  }
+  if (!el) return;
+  if (!FLEET_LOGS_BUFFER.length) {
+    el.textContent = "Aguardando eventos da frota (check-in, varredura, wake, bancada)...";
+    return;
+  }
+  el.textContent = FLEET_LOGS_BUFFER.join("\n");
+  el.scrollTop = el.scrollHeight;
 }
 
 async function carregarFrotaLocalizacoes() {
@@ -113,53 +253,241 @@ async function carregarFrotaLocalizacoes() {
       FLEET_SELECTED_LOC = "global";
     }
     renderArvoreFrota();
+    renderBreadcrumbFrota();
   } catch (e) {}
+}
+
+function _getLocationAncestors(locId) {
+  const byId = {};
+  FLEET_LOCATIONS.forEach((l) => { byId[l.id] = l; });
+  const chain = [];
+  const seen = new Set();
+  let cur = byId[locId];
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    chain.push(cur);
+    cur = cur.parent_id ? byId[cur.parent_id] : null;
+  }
+  return chain.reverse();
+}
+
+function renderBreadcrumbFrota() {
+  const el = document.getElementById("fl-breadcrumb");
+  if (!el) return;
+  const chain = _getLocationAncestors(FLEET_SELECTED_LOC);
+  if (!chain.length) {
+    el.innerHTML = '<span class="fleet-crumb current">Global (Base do Campus)</span>';
+    return;
+  }
+  el.innerHTML = chain
+    .map((loc, idx) => {
+      const isLast = idx === chain.length - 1;
+      const sep = idx > 0 ? '<span class="fleet-crumb-sep">›</span>' : "";
+      const icon = loc.kind === "global" ? "fi-sr-globe" : loc.kind === "category" ? "fi-sr-building" : "fi-sr-computer";
+      if (isLast) {
+        return `${sep}<span class="fleet-crumb current" style="display:inline-flex;align-items:center;gap:5px;"><i class="fi ${icon}"></i>${escapeHtml(loc.name)}</span>`;
+      }
+      return `${sep}<button type="button" class="fleet-crumb" data-crumb-id="${escapeHtml(loc.id)}">${escapeHtml(loc.name)}</button>`;
+    })
+    .join("");
 }
 
 function renderArvoreFrota() {
   const box = document.getElementById("fl-tree");
   if (!box) return;
+  const filterQ = (document.getElementById("fl-loc-search")?.value || "").trim().toLowerCase();
+
   const byParent = {};
   FLEET_LOCATIONS.forEach((loc) => {
     const pid = loc.parent_id || "__root__";
     (byParent[pid] = byParent[pid] || []).push(loc);
   });
 
+  // Quando há filtro de texto na árvore, mantém nós que casam ou têm descendentes que casam
+  const matchSet = new Set();
+  if (filterQ) {
+    const visitMatch = (loc) => {
+      const selfOk = (loc.name || "").toLowerCase().includes(filterQ) || (loc.description || "").toLowerCase().includes(filterQ);
+      const kids = byParent[loc.id] || [];
+      let childOk = false;
+      kids.forEach((k) => { if (visitMatch(k)) childOk = true; });
+      if (selfOk || childOk) {
+        matchSet.add(loc.id);
+        return true;
+      }
+      return false;
+    };
+    (byParent["__root__"] || []).forEach(visitMatch);
+  }
+
   const html = [];
   function walk(parentKey, depth) {
     const children = byParent[parentKey] || [];
     children.forEach((loc) => {
+      if (filterQ && !matchSet.has(loc.id)) return;
+      const kids = byParent[loc.id] || [];
+      const hasKids = kids.length > 0;
+      const isCollapsed = !filterQ && FLEET_COLLAPSED.has(loc.id);
       const isSel = loc.id === FLEET_SELECTED_LOC;
-      const indentCls = depth === 1 ? "fleet-node-indent-1" : depth >= 2 ? "fleet-node-indent-2" : "";
-      const icon = loc.kind === "global" ? "fi-sr-globe" : loc.kind === "category" ? "fi-sr-folder" : "fi-sr-computer";
+      const padLeft = Math.min(depth, 5) * 12;
+      const icon = loc.kind === "global"
+        ? "fi-sr-globe"
+        : loc.kind === "category"
+          ? "fi-sr-building"
+          : "fi-sr-computer";
       const count = loc.kind === "room" ? loc.direct_machine_count : loc.total_machine_count;
+      const chevHtml = hasKids
+        ? `<button type="button" class="fleet-chevron" data-toggle-loc="${escapeHtml(loc.id)}" title="${isCollapsed ? "Expandir" : "Recolher"}">${isCollapsed ? "▸" : "▾"}</button>`
+        : `<span class="fleet-chevron placeholder">▸</span>`;
+      const addHtml = loc.kind !== "room"
+        ? `<button type="button" class="fleet-quick-add" data-add-child="${escapeHtml(loc.id)}" title="Criar subnível ou sala dentro de ${escapeHtml(loc.name)}"><i class="fi fi-sr-plus"></i></button>`
+        : `<span class="fleet-quick-add placeholder">+</span>`;
+
       html.push(
-        `<button type="button" class="fleet-node ${indentCls} ${isSel ? "active" : ""}" data-loc-id="${escapeHtml(loc.id)}">` +
-          `<span style="display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">` +
-          `<i class="fi ${icon}"></i><span>${escapeHtml(loc.name)}</span></span>` +
-          `<span class="fleet-count">${Number(count || 0)}</span>` +
-        `</button>`
+        `<div class="fleet-tree-row" style="padding-left:${padLeft}px;">` +
+          chevHtml +
+          `<button type="button" class="fleet-node ${isSel ? "active" : ""}" data-loc-id="${escapeHtml(loc.id)}" title="${escapeHtml(loc.name)}">` +
+            `<span style="display:inline-flex;align-items:center;gap:6px;flex:1;min-width:0;overflow:hidden;">` +
+            `<i class="fi ${icon}" style="flex-shrink:0;"></i><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(loc.name)}</span></span>` +
+            `<span class="fleet-count">${Number(count || 0)}</span>` +
+          `</button>` +
+          addHtml +
+        `</div>`
       );
-      walk(loc.id, depth + 1);
+      if (hasKids && !isCollapsed) {
+        walk(loc.id, depth + 1);
+      }
     });
   }
   walk("__root__", 0);
-  box.innerHTML = html.join("");
+  box.innerHTML = html.join("") || '<div class="small" style="padding:10px;text-align:center;">Nenhum local encontrado.</div>';
 
   const cur = FLEET_LOCATIONS.find((l) => l.id === FLEET_SELECTED_LOC);
   const infoEl = document.getElementById("fl-selected-loc-info");
   if (infoEl && cur) {
-    infoEl.textContent = `Escopo: ${cur.name} (${cur.include_count || 0} incl., ${cur.exclude_count || 0} excl.)`;
+    infoEl.textContent = `${cur.name} · ${cur.include_count || 0} incl., ${cur.exclude_count || 0} excl.`;
   }
-  const delBtn = document.getElementById("fl-btn-del-loc");
-  if (delBtn) delBtn.style.display = cur && cur.id !== "global" ? "inline-flex" : "none";
+  const editActions = document.getElementById("fl-loc-edit-actions");
+  if (editActions) editActions.style.display = cur && cur.id !== "global" ? "flex" : "none";
+
+  const btnAssign = document.getElementById("fl-btn-assign-loc");
+  if (btnAssign) btnAssign.style.display = cur && cur.id !== "global" ? "inline-flex" : "none";
+
+  const globalLoc = FLEET_LOCATIONS.find((l) => l.id === "global");
+  const hasOtherLocs = FLEET_LOCATIONS.some((l) => l.id !== "global");
+  const unassignedCount = globalLoc ? Number(globalLoc.direct_machine_count || 0) : 0;
+  const btnUn = document.getElementById("fl-btn-unassigned");
+  const txtUn = document.getElementById("fl-btn-unassigned-txt");
+  if (btnUn && txtUn) {
+    const showUn = hasOtherLocs && (unassignedCount > 0 || FLEET_ONLY_UNASSIGNED);
+    btnUn.style.display = showUn ? "inline-flex" : "none";
+    txtUn.textContent = FLEET_ONLY_UNASSIGNED
+      ? `Mostrando sem sala (${unassignedCount}) — ver todas`
+      : `${unassignedCount} máquina${unassignedCount === 1 ? "" : "s"} sem sala`;
+  }
 }
 
 function selecionarLocalFrota(locId) {
   FLEET_SELECTED_LOC = locId;
+  FLEET_ONLY_UNASSIGNED = false;
   FLEET_SELECTED_MACHINES.clear();
+  atualizarBarraSelecaoFrota();
   renderArvoreFrota();
+  renderBreadcrumbFrota();
   carregarFrotaMaquinas(1);
+}
+
+function toggleFiltroSemSalaFrota() {
+  FLEET_SELECTED_LOC = "global";
+  FLEET_ONLY_UNASSIGNED = !FLEET_ONLY_UNASSIGNED;
+  FLEET_SELECTED_MACHINES.clear();
+  atualizarBarraSelecaoFrota();
+  renderArvoreFrota();
+  renderBreadcrumbFrota();
+  carregarFrotaMaquinas(1);
+}
+
+function toggleFiltroKpiFrota(kpi) {
+  const stSel = document.getElementById("fl-filter-status");
+  const cpSel = document.getElementById("fl-filter-compliance");
+  if (!stSel || !cpSel) return;
+
+  if (kpi === "all") {
+    stSel.value = "";
+    cpSel.value = "";
+  } else if (kpi === "sleeping") {
+    stSel.value = stSel.value === "sleeping" ? "" : "sleeping";
+    cpSel.value = "";
+  } else if (kpi === "installing") {
+    stSel.value = stSel.value === "installing" ? "" : "installing";
+    cpSel.value = "";
+  } else if (kpi === "missing") {
+    cpSel.value = cpSel.value === "missing" ? "" : "missing";
+    stSel.value = "";
+  } else if (kpi === "error") {
+    cpSel.value = cpSel.value === "error" ? "" : "error";
+    stSel.value = "";
+  }
+  sincronizarKpiFrota();
+  carregarFrotaMaquinas(1);
+}
+
+function sincronizarKpiFrota() {
+  const st = document.getElementById("fl-filter-status")?.value || "";
+  const cp = document.getElementById("fl-filter-compliance")?.value || "";
+  let active = "all";
+  if (cp === "error") active = "error";
+  else if (cp === "missing") active = "missing";
+  else if (st === "installing" || st === "waiting_manual") active = "installing";
+  else if (st === "sleeping" || st === "online") active = "sleeping";
+  else if (st || cp) active = "";
+
+  document.querySelectorAll("[data-fl-kpi]").forEach((el) => {
+    const isAtivo = el.dataset.flKpi === active;
+    el.classList.toggle("active", isAtivo);
+    el.setAttribute("aria-pressed", isAtivo ? "true" : "false");
+  });
+}
+
+function sincronizarKpiEBuscarFrota() {
+  sincronizarKpiFrota();
+  carregarFrotaMaquinas(1);
+}
+
+function ordenarTabelaFrota(col) {
+  if (FLEET_SORT.by === col) {
+    FLEET_SORT.dir = FLEET_SORT.dir === "asc" ? "desc" : "asc";
+  } else {
+    FLEET_SORT.by = col;
+    FLEET_SORT.dir = col === "compliance" ? "asc" : "asc";
+  }
+  atualizarCabecalhosOrdenacaoFrota();
+  carregarFrotaMaquinas(1);
+}
+
+function atualizarCabecalhosOrdenacaoFrota() {
+  document.querySelectorAll("button[data-fl-sort]").forEach((btn) => {
+    const col = btn.dataset.flSort;
+    const isSorted = FLEET_SORT.by === col;
+    btn.classList.toggle("sorted", isSorted);
+    const arrow = btn.querySelector(".sort-arrow");
+    if (arrow) arrow.textContent = isSorted ? (FLEET_SORT.dir === "asc" ? "↑" : "↓") : "↕";
+    const th = btn.closest("th");
+    if (th) th.setAttribute("aria-sort", isSorted ? (FLEET_SORT.dir === "asc" ? "ascending" : "descending") : "none");
+  });
+}
+
+function definirModoVisaoFrota(mode) {
+  FLEET_VIEW_MODE = mode === "grouped" ? "grouped" : "table";
+  const btnT = document.getElementById("fl-view-btn-table");
+  const btnG = document.getElementById("fl-view-btn-grouped");
+  const vT = document.getElementById("fl-view-table");
+  const vG = document.getElementById("fl-view-grouped");
+  if (btnT) btnT.classList.toggle("active", FLEET_VIEW_MODE === "table");
+  if (btnG) btnG.classList.toggle("active", FLEET_VIEW_MODE === "grouped");
+  if (vT) vT.style.display = FLEET_VIEW_MODE === "table" ? "block" : "none";
+  if (vG) vG.style.display = FLEET_VIEW_MODE === "grouped" ? "grid" : "none";
+  if (FLEET_VIEW_MODE === "grouped") renderAgrupadoFrota();
 }
 
 function agendarBuscaFrota() {
@@ -177,12 +505,16 @@ async function carregarFrotaMaquinas(page = 1) {
   const params = new URLSearchParams();
   params.set("page", String(FLEET_PAGE));
   params.set("page_size", String(pageSize));
+  params.set("sort_by", FLEET_SORT.by);
+  params.set("sort_dir", FLEET_SORT.dir);
   if (q) params.set("q", q);
   if (status) params.set("status", status);
   if (compliance) params.set("compliance", compliance);
 
   const curLoc = FLEET_LOCATIONS.find((l) => l.id === FLEET_SELECTED_LOC);
-  if (curLoc && curLoc.kind === "room") {
+  if (FLEET_ONLY_UNASSIGNED) {
+    params.set("room_id", "global");
+  } else if (curLoc && curLoc.kind === "room") {
     params.set("room_id", curLoc.id);
   } else if (curLoc && curLoc.kind === "category") {
     params.set("category_id", curLoc.id);
@@ -195,8 +527,39 @@ async function carregarFrotaMaquinas(page = 1) {
     FLEET_PAGE = data.page || 1;
     FLEET_TOTAL_PAGES = data.total_pages || 1;
     FLEET_PAGE_ITEMS = data.items || [];
+    atualizarCabecalhosOrdenacaoFrota();
     renderTabelaFrota(data);
+    if (FLEET_VIEW_MODE === "grouped") renderAgrupadoFrota();
+    atualizarBarraSelecaoFrota();
   } catch (e) {}
+}
+
+function _renderMachineRowHtml(m, showLocationCol = true) {
+  const checked = FLEET_SELECTED_MACHINES.has(m.id) ? "checked" : "";
+  const stBadge = _badgeStatusFrota(m.status);
+  const compBadge = _badgeConformidadeFrota(m);
+  const locText = m.location_id === "global"
+    ? "Sem sala (Global)"
+    : (m.location_path || m.location_name || "Global");
+  const locCls = m.location_id === "global" ? "badge b-pendente" : "badge";
+  return (
+    `<tr>` +
+    `<td style="width:32px;"><input type="checkbox" ${checked} data-machine-check="${escapeHtml(m.id)}" /></td>` +
+    `<td><button type="button" class="fleet-machine-link" data-action="profile" data-machine-id="${escapeHtml(m.id)}" title="Abrir perfil completo desta máquina">${escapeHtml(m.hostname)}</button>` +
+      `<div class="small">${escapeHtml(m.hardware_model || m.manufacturer || "Hardware não informado")}</div></td>` +
+    (showLocationCol ? `<td><span class="${locCls}" title="${escapeHtml(locText)}">${escapeHtml(locText)}</span></td>` : "") +
+    `<td class="tabular"><code>${escapeHtml(m.ip_address || "—")}</code>` +
+      `<div class="small">${escapeHtml(m.mac_address || "")}</div></td>` +
+    `<td>${stBadge}<div class="small">${escapeHtml(m.last_seen_at || "nunca conectou")}</div></td>` +
+    `<td><button type="button" style="border:none;background:transparent;padding:0;height:auto;text-align:left;cursor:pointer;" data-action="profile" data-machine-id="${escapeHtml(m.id)}" title="Ver softwares instalados e faltantes">${compBadge}<div class="small tabular">${Number(m.installed_count || 0)}/${Number(m.expected_count || 0)} softwares${m.overrides_count ? ` · ${Number(m.overrides_count)} exc.` : ""}</div></button></td>` +
+    `<td><div class="row" style="gap:4px; flex-wrap:nowrap;">` +
+      `<button type="button" class="btn-sm" title="Abrir perfil da máquina" data-action="profile" data-machine-id="${escapeHtml(m.id)}"><i class="fi fi-sr-eye"></i></button>` +
+      `<button type="button" class="btn-sm" title="Varrer softwares agora" data-action="rescan" data-machine-id="${escapeHtml(m.id)}"><i class="fi fi-sr-search"></i></button>` +
+      `<button type="button" class="btn-sm" title="Editar cadastro / sala" data-action="edit" data-machine-id="${escapeHtml(m.id)}"><i class="fi fi-sr-settings"></i></button>` +
+      `<button type="button" class="btn-sm" title="Excluir máquina" data-action="delete" data-machine-id="${escapeHtml(m.id)}" style="color:var(--red);"><i class="fi fi-sr-trash"></i></button>` +
+    `</div></td>` +
+    `</tr>`
+  );
 }
 
 function renderTabelaFrota(data) {
@@ -213,37 +576,29 @@ function renderTabelaFrota(data) {
   setTxt("fl-st-inst", (sc.installing || 0) + (sc.waiting_manual || 0));
   setTxt("fl-st-miss", cc.missing || 0);
   setTxt("fl-st-err", cc.error || 0);
+  sincronizarKpiFrota();
 
   const tbody = document.getElementById("fl-tbody");
-  if (!tbody) return;
-  if (!FLEET_PAGE_ITEMS.length) {
-    tbody.innerHTML =
-      `<tr><td colspan="7" style="text-align:center; padding:28px; color:var(--text-muted);">` +
-      `Nenhuma máquina encontrada para este filtro. Cadastre manualmente, importe o CSV do OCS Inventory ou instale o Serviço Windows nas máquinas.` +
-      `</td></tr>`;
-  } else {
-    tbody.innerHTML = FLEET_PAGE_ITEMS.map((m) => {
-      const checked = FLEET_SELECTED_MACHINES.has(m.id) ? "checked" : "";
-      const stBadge = _badgeStatusFrota(m.status);
-      const compBadge = _badgeConformidadeFrota(m);
-      return (
-        `<tr>` +
-        `<td><input type="checkbox" ${checked} data-machine-check="${escapeHtml(m.id)}" /></td>` +
-        `<td><strong>${escapeHtml(m.hostname)}</strong>` +
-          `<div class="small">${escapeHtml(m.hardware_model || m.manufacturer || "Hardware não informado")}</div></td>` +
-        `<td><span class="badge">${escapeHtml(m.location_name || "Global")}</span></td>` +
-        `<td class="tabular"><code>${escapeHtml(m.ip_address || "—")}</code>` +
-          `<div class="small">${escapeHtml(m.mac_address || "")}</div></td>` +
-        `<td>${stBadge}<div class="small">${escapeHtml(m.last_seen_at || "nunca conectou")}</div></td>` +
-        `<td>${compBadge}<div class="small tabular">${Number(m.installed_count || 0)}/${Number(m.expected_count || 0)} softwares${m.overrides_count ? ` · ${Number(m.overrides_count)} exc.` : ""}</div></td>` +
-        `<td><div class="row" style="gap:4px;">` +
-          `<button type="button" class="btn-sm" title="Exceções de softwares desta máquina" data-action="overrides" data-machine-id="${escapeHtml(m.id)}"><i class="fi fi-sr-apps-add"></i></button>` +
-          `<button type="button" class="btn-sm" title="Editar máquina" data-action="edit" data-machine-id="${escapeHtml(m.id)}"><i class="fi fi-sr-settings"></i></button>` +
-          `<button type="button" class="btn-sm" title="Excluir máquina" data-action="delete" data-machine-id="${escapeHtml(m.id)}" style="color:var(--red);"><i class="fi fi-sr-trash"></i></button>` +
-        `</div></td>` +
-        `</tr>`
-      );
-    }).join("");
+  if (tbody) {
+    if (!FLEET_PAGE_ITEMS.length) {
+      const curLoc = FLEET_LOCATIONS.find((l) => l.id === FLEET_SELECTED_LOC);
+      const assignBtn = curLoc && curLoc.id !== "global"
+        ? `<div style="margin-top:10px;"><button type="button" class="btn-sm btn-primary" onclick="abrirModalVincularMaquinasLocal()"><i class="fi fi-sr-computer"></i> Vincular máquinas a ${escapeHtml(curLoc.name)}</button></div>`
+        : "";
+      tbody.innerHTML =
+        `<tr><td colspan="7" style="text-align:center; padding:32px; color:var(--text-muted);">` +
+        `<div>Nenhuma máquina encontrada neste escopo/filtro.</div>${assignBtn}` +
+        `</td></tr>`;
+    } else {
+      tbody.innerHTML = FLEET_PAGE_ITEMS.map((m) => _renderMachineRowHtml(m, true)).join("");
+    }
+  }
+
+  const chkAll = document.getElementById("fl-chk-all");
+  if (chkAll) {
+    const nSel = FLEET_PAGE_ITEMS.filter((m) => FLEET_SELECTED_MACHINES.has(m.id)).length;
+    chkAll.checked = FLEET_PAGE_ITEMS.length > 0 && nSel === FLEET_PAGE_ITEMS.length;
+    chkAll.indeterminate = nSel > 0 && nSel < FLEET_PAGE_ITEMS.length;
   }
 
   setTxt("fl-page-info", `Página ${FLEET_PAGE} de ${FLEET_TOTAL_PAGES} (${data.total || 0} máquinas)`);
@@ -253,12 +608,76 @@ function renderTabelaFrota(data) {
   if (next) next.disabled = FLEET_PAGE >= FLEET_TOTAL_PAGES;
 }
 
+function renderAgrupadoFrota() {
+  const wrap = document.getElementById("fl-view-grouped");
+  if (!wrap) return;
+  if (!FLEET_PAGE_ITEMS.length) {
+    wrap.innerHTML =
+      `<div style="text-align:center; padding:32px; color:var(--text-muted); border:1px solid var(--border); border-radius:var(--radius);">` +
+      `Nenhuma máquina encontrada neste escopo/filtro.` +
+      `</div>`;
+    return;
+  }
+
+  const groups = new Map();
+  FLEET_PAGE_ITEMS.forEach((m) => {
+    const key = m.location_id || "global";
+    if (!groups.has(key)) {
+      groups.set(key, {
+        locId: key,
+        title: m.location_path || m.location_name || "Global (Base do Campus)",
+        items: [],
+      });
+    }
+    groups.get(key).items.push(m);
+  });
+
+  const blocks = [];
+  groups.forEach((g) => {
+    const total = g.items.length;
+    const okN = g.items.filter((x) => x.compliance === "compliant").length;
+    const missN = g.items.filter((x) => x.compliance === "missing").length;
+    const errN = g.items.filter((x) => x.compliance === "error").length;
+    const okPct = total ? Math.round((okN / total) * 100) : 0;
+    const missPct = total ? Math.round((missN / total) * 100) : 0;
+    const errPct = total ? Math.max(0, 100 - okPct - missPct) : 0;
+
+    blocks.push(
+      `<details class="fleet-group-card" open>` +
+        `<summary>` +
+          `<span class="fleet-group-title">` +
+            `<i class="fi fi-sr-building"></i>` +
+            `<span>${escapeHtml(g.title)}</span>` +
+            `<span class="fleet-count">${total} PC${total === 1 ? "" : "s"}</span>` +
+          `</span>` +
+          `<div class="fleet-group-health">` +
+            `<span class="small tabular">${okN} ok${missN ? ` · ${missN} pend.` : ""}${errN ? ` · ${errN} erro` : ""}</span>` +
+            `<div class="fleet-mini-bar" title="${okPct}% atualizados">` +
+              `<div class="seg-ok" style="width:${okPct}%"></div>` +
+              `<div class="seg-miss" style="width:${missPct}%"></div>` +
+              `<div class="seg-err" style="width:${errPct}%"></div>` +
+            `</div>` +
+            `<button type="button" class="btn-sm" data-group-action="rescan" data-group-loc="${escapeHtml(g.locId)}" title="Varrer todas as máquinas desta sala"><i class="fi fi-sr-search"></i></button>` +
+            `<button type="button" class="btn-sm" data-group-action="deploy" data-group-loc="${escapeHtml(g.locId)}" title="Instalar faltantes nesta sala"><i class="fi fi-sr-bolt"></i></button>` +
+          `</div>` +
+        `</summary>` +
+        `<div style="overflow-x:auto;">` +
+          `<table>` +
+            `<tbody>${g.items.map((m) => _renderMachineRowHtml(m, false)).join("")}</tbody>` +
+          `</table>` +
+        `</div>` +
+      `</details>`
+    );
+  });
+  wrap.innerHTML = blocks.join("");
+}
+
 function _badgeStatusFrota(st) {
-  if (st === "sleeping") return '<span class="badge b-ok">Dormente</span>';
-  if (st === "online") return '<span class="badge b-ok">Online</span>';
-  if (st === "installing") return '<span class="badge b-baixando">Instalando</span>';
-  if (st === "waiting_manual") return '<span class="badge b-manual">Manual</span>';
-  return '<span class="badge b-pendente">Offline</span>';
+  if (st === "sleeping") return '<span class="badge b-ok"><span class="status-dot green"></span>Dormente</span>';
+  if (st === "online") return '<span class="badge b-ok"><span class="status-dot green"></span>Online</span>';
+  if (st === "installing") return '<span class="badge b-baixando"><span class="status-dot blue"></span>Instalando</span>';
+  if (st === "waiting_manual") return '<span class="badge b-manual"><span class="status-dot amber"></span>Manual</span>';
+  return '<span class="badge b-pendente"><span class="status-dot gray"></span>Offline</span>';
 }
 
 function _badgeConformidadeFrota(m) {
@@ -275,6 +694,7 @@ function mudarPaginaFrota(delta) {
 function toggleMaquinaFrota(id, checked) {
   if (checked) FLEET_SELECTED_MACHINES.add(id);
   else FLEET_SELECTED_MACHINES.delete(id);
+  atualizarBarraSelecaoFrota();
 }
 
 function selecionarTodosFrotaPagina(checked) {
@@ -282,50 +702,108 @@ function selecionarTodosFrotaPagina(checked) {
     if (checked) FLEET_SELECTED_MACHINES.add(m.id);
     else FLEET_SELECTED_MACHINES.delete(m.id);
   });
+  atualizarBarraSelecaoFrota();
   carregarFrotaMaquinas(FLEET_PAGE);
 }
 
-function _popularSelectLocais(selectId, incluirRooms = true) {
-  const sel = document.getElementById(selectId);
-  if (!sel) return;
-  const list = FLEET_LOCATIONS.filter((l) => incluirRooms || l.kind !== "room");
-  sel.innerHTML = list
-    .map((l) => {
-      const prefix = l.kind === "global" ? "" : l.kind === "category" ? "— " : "—— ";
-      return `<option value="${escapeHtml(l.id)}">${prefix}${escapeHtml(l.name)}</option>`;
-    })
-    .join("");
+function limparSelecaoFrota() {
+  FLEET_SELECTED_MACHINES.clear();
+  atualizarBarraSelecaoFrota();
+  carregarFrotaMaquinas(FLEET_PAGE);
 }
 
-function abrirModalNovaLocalizacao() {
+function atualizarBarraSelecaoFrota() {
+  const bar = document.getElementById("fl-bulk-bar");
+  const cnt = document.getElementById("fl-bulk-count");
+  const n = FLEET_SELECTED_MACHINES.size;
+  if (bar) bar.style.display = n > 0 ? "flex" : "none";
+  if (cnt) cnt.textContent = `${n} máquina${n === 1 ? "" : "s"} selecionada${n === 1 ? "" : "s"}`;
+}
+
+function _popularSelectLocais(selectId, incluirRooms = true, excluirId = "") {
+  const sel = document.getElementById(selectId);
+  if (!sel) return;
+  const byParent = {};
+  FLEET_LOCATIONS.forEach((l) => {
+    const pid = l.parent_id || "__root__";
+    (byParent[pid] = byParent[pid] || []).push(l);
+  });
+  const opts = [];
+  function walk(parentKey, depth) {
+    (byParent[parentKey] || []).forEach((l) => {
+      if (excluirId && l.id === excluirId) return;
+      if (incluirRooms || l.kind !== "room") {
+        const prefix = depth === 0 ? "" : `${"— ".repeat(depth)}`;
+        opts.push(`<option value="${escapeHtml(l.id)}">${prefix}${escapeHtml(l.name)}</option>`);
+      }
+      walk(l.id, depth + 1);
+    });
+  }
+  walk("__root__", 0);
+  sel.innerHTML = opts.join("");
+}
+
+function abrirModalNovaLocalizacao(parentOverride = "") {
+  document.getElementById("fl-loc-modal-title").textContent = "Novo Local no Campus";
+  document.getElementById("fl-loc-edit-id").value = "";
+  const kindEl = document.getElementById("fl-loc-kind");
+  kindEl.disabled = false;
+  kindEl.value = parentOverride ? "room" : "category";
   _popularSelectLocais("fl-loc-parent", false);
-  const cur = FLEET_LOCATIONS.find((l) => l.id === FLEET_SELECTED_LOC);
+  const targetParent = parentOverride || FLEET_SELECTED_LOC;
+  const cur = FLEET_LOCATIONS.find((l) => l.id === targetParent);
   if (cur && cur.kind !== "room") {
     document.getElementById("fl-loc-parent").value = cur.id;
+  } else if (cur && cur.parent_id) {
+    document.getElementById("fl-loc-parent").value = cur.parent_id;
   }
   document.getElementById("fl-loc-name").value = "";
   document.getElementById("fl-loc-desc").value = "";
   document.getElementById("modal-fleet-location").showModal();
 }
 
-async function salvarNovaLocalizacao() {
+function abrirModalEditarLocalSelecionado() {
+  if (FLEET_SELECTED_LOC === "global") return;
+  const cur = FLEET_LOCATIONS.find((l) => l.id === FLEET_SELECTED_LOC);
+  if (!cur) return;
+  document.getElementById("fl-loc-modal-title").textContent = `Editar local — ${cur.name}`;
+  document.getElementById("fl-loc-edit-id").value = cur.id;
+  const kindEl = document.getElementById("fl-loc-kind");
+  kindEl.value = cur.kind;
+  kindEl.disabled = true;
+  _popularSelectLocais("fl-loc-parent", false, cur.id);
+  document.getElementById("fl-loc-parent").value = cur.parent_id || "global";
+  document.getElementById("fl-loc-name").value = cur.name || "";
+  document.getElementById("fl-loc-desc").value = cur.description || "";
+  document.getElementById("modal-fleet-location").showModal();
+}
+
+async function salvarLocalizacaoFrota() {
+  const editId = document.getElementById("fl-loc-edit-id").value.trim();
   const kind = document.getElementById("fl-loc-kind").value;
   const parent_id = document.getElementById("fl-loc-parent").value;
   const name = document.getElementById("fl-loc-name").value.trim();
   const description = document.getElementById("fl-loc-desc").value.trim();
-  const resp = await fleetFetch("/api/fleet/locations", {
+
+  const endpoint = editId ? "/api/fleet/locations/update" : "/api/fleet/locations";
+  const payload = editId
+    ? { id: editId, parent_id, name, description }
+    : { kind, parent_id, name, description };
+
+  const resp = await fleetFetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ kind, parent_id, name, description }),
+    body: JSON.stringify(payload),
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok || !data.ok) {
-    toast(data.error || "Erro ao criar local.", "fi-sr-exclamation");
+    toast(data.error || "Erro ao salvar local.", "fi-sr-exclamation");
     return;
   }
   document.getElementById("modal-fleet-location").close();
   FLEET_SELECTED_LOC = data.location.id;
-  toast(`Criado: ${data.location.name}`);
+  FLEET_COLLAPSED.delete(parent_id);
+  toast(editId ? `Atualizado: ${data.location.name}` : `Criado: ${data.location.name}`);
   carregarFrota(true);
 }
 
@@ -343,9 +821,122 @@ async function excluirLocalSelecionado() {
     toast(data.error || "Erro ao excluir local.", "fi-sr-exclamation");
     return;
   }
-  FLEET_SELECTED_LOC = "global";
+  FLEET_SELECTED_LOC = cur?.parent_id || "global";
   toast("Local excluído.");
   carregarFrota(true);
+}
+
+function abrirModalMoverMaquinas() {
+  const n = FLEET_SELECTED_MACHINES.size;
+  if (!n) return;
+  _popularSelectLocais("fl-move-target", true);
+  document.getElementById("fl-move-target").value = FLEET_SELECTED_LOC;
+  const desc = document.getElementById("fl-move-desc");
+  if (desc) desc.textContent = `Mover ${n} máquina${n === 1 ? "" : "s"} selecionada${n === 1 ? "" : "s"} para:`;
+  document.getElementById("modal-fleet-move").showModal();
+}
+
+async function confirmarMoverMaquinas() {
+  const machine_ids = Array.from(FLEET_SELECTED_MACHINES);
+  const location_id = document.getElementById("fl-move-target").value;
+  if (!machine_ids.length || !location_id) return;
+  const resp = await fleetFetch("/api/fleet/machines/move", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ machine_ids, location_id }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data.ok) {
+    toast(data.error || "Erro ao mover máquinas.", "fi-sr-exclamation");
+    return;
+  }
+  document.getElementById("modal-fleet-move").close();
+  FLEET_SELECTED_MACHINES.clear();
+  atualizarBarraSelecaoFrota();
+  toast(`${data.moved} máquina(s) movida(s) com sucesso.`);
+  carregarFrota(false);
+}
+
+async function abrirModalVincularMaquinasLocal() {
+  if (FLEET_SELECTED_LOC === "global") return;
+  const cur = FLEET_LOCATIONS.find((l) => l.id === FLEET_SELECTED_LOC);
+  const resp = await fleetFetch("/api/fleet/machines?page=1&page_size=100&sort_by=hostname&sort_dir=asc");
+  if (!resp.ok) return;
+  const data = await resp.json();
+  FLEET_ASSIGN_CANDIDATES = (data.items || []).filter((m) => m.location_id !== FLEET_SELECTED_LOC);
+  // Máquinas sem sala (global) aparecem primeiro
+  FLEET_ASSIGN_CANDIDATES.sort((a, b) => {
+    const aUn = a.location_id === "global" ? 0 : 1;
+    const bUn = b.location_id === "global" ? 0 : 1;
+    if (aUn !== bUn) return aUn - bUn;
+    return (a.hostname || "").localeCompare(b.hostname || "", "pt-BR", { sensitivity: "base" });
+  });
+  FLEET_ASSIGN_SELECTED = new Set();
+  document.getElementById("fl-assign-title").textContent = `Vincular máquinas a ${cur ? cur.name : FLEET_SELECTED_LOC}`;
+  document.getElementById("fl-assign-search").value = "";
+  renderListaVincularMaquinas();
+  document.getElementById("modal-fleet-assign").showModal();
+}
+
+function toggleCandidatoVinculo(mid, checked) {
+  if (checked) FLEET_ASSIGN_SELECTED.add(mid);
+  else FLEET_ASSIGN_SELECTED.delete(mid);
+  const cnt = document.getElementById("fl-assign-count");
+  if (cnt) cnt.textContent = `${FLEET_ASSIGN_SELECTED.size} selecionada(s)`;
+}
+
+function renderListaVincularMaquinas() {
+  const listEl = document.getElementById("fl-assign-list");
+  if (!listEl) return;
+  const q = (document.getElementById("fl-assign-search")?.value || "").trim().toLowerCase();
+  const vis = FLEET_ASSIGN_CANDIDATES.filter((m) => {
+    if (!q) return true;
+    const txt = `${m.hostname || ""} ${m.ip_address || ""} ${m.location_path || m.location_name || ""}`.toLowerCase();
+    return txt.includes(q);
+  });
+  if (!vis.length) {
+    listEl.innerHTML = '<div style="padding:18px; text-align:center; color:var(--text-muted);">Nenhuma outra máquina disponível para vincular.</div>';
+  } else {
+    listEl.innerHTML = vis
+      .map((m) => {
+        const chk = FLEET_ASSIGN_SELECTED.has(m.id) ? "checked" : "";
+        const locLbl = m.location_id === "global" ? "Sem sala (Global)" : (m.location_path || m.location_name || "Global");
+        const locCls = m.location_id === "global" ? "badge b-manual" : "badge";
+        return (
+          `<label class="fleet-rule-row" style="cursor:pointer;">` +
+            `<span class="row" style="gap:8px; flex-wrap:nowrap; min-width:0;">` +
+              `<input type="checkbox" ${chk} onchange="toggleCandidatoVinculo('${escapeHtml(m.id)}', this.checked)" />` +
+              `<span style="min-width:0;"><strong>${escapeHtml(m.hostname)}</strong> <span class="small">${escapeHtml(m.ip_address || "")}</span></span>` +
+            `</span>` +
+            `<span class="${locCls}">${escapeHtml(locLbl)}</span>` +
+          `</label>`
+        );
+      })
+      .join("");
+  }
+  const cnt = document.getElementById("fl-assign-count");
+  if (cnt) cnt.textContent = `${FLEET_ASSIGN_SELECTED.size} selecionada(s)`;
+}
+
+async function confirmarVincularMaquinasLocal() {
+  const machine_ids = Array.from(FLEET_ASSIGN_SELECTED);
+  if (!machine_ids.length) {
+    toast("Selecione pelo menos uma máquina.", "fi-sr-exclamation");
+    return;
+  }
+  const resp = await fleetFetch("/api/fleet/machines/move", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ machine_ids, location_id: FLEET_SELECTED_LOC }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data.ok) {
+    toast(data.error || "Erro ao vincular máquinas.", "fi-sr-exclamation");
+    return;
+  }
+  document.getElementById("modal-fleet-assign").close();
+  toast(`${data.moved} máquina(s) vinculada(s) com sucesso.`);
+  carregarFrota(false);
 }
 
 async function abrirModalPerfilLocal() {
@@ -365,6 +956,223 @@ async function abrirModalPerfilLocal() {
   document.getElementById("modal-fleet-profile").showModal();
 }
 
+async function abrirPerfilMaquinaFrota(machineId, manterFiltro = false) {
+  const resp = await fleetFetch(`/api/fleet/machine-detail?machine_id=${encodeURIComponent(machineId)}`);
+  if (!resp.ok) return;
+  const data = await resp.json();
+  if (!data.ok || !data.machine) return;
+  const prev = manterFiltro && FLEET_MACHINE_VIEW ? FLEET_MACHINE_VIEW : null;
+  FLEET_MACHINE_VIEW = {
+    machine: data.machine,
+    softwares: data.softwares || {},
+    filter: prev ? prev.filter : "all",
+    sortBy: prev ? prev.sortBy : "nome",
+    sortDir: prev ? prev.sortDir : "asc",
+  };
+  if (!manterFiltro) {
+    const srch = document.getElementById("fl-mp-search");
+    if (srch) srch.value = "";
+  }
+  renderPerfilMaquinaFrota();
+  const dlg = document.getElementById("modal-fleet-machine-profile");
+  if (dlg && !dlg.open) dlg.showModal();
+}
+
+function atualizarPerfilMaquinaAberto() {
+  const dlg = document.getElementById("modal-fleet-machine-profile");
+  if (dlg && dlg.open && FLEET_MACHINE_VIEW && FLEET_MACHINE_VIEW.machine) {
+    abrirPerfilMaquinaFrota(FLEET_MACHINE_VIEW.machine.id, true);
+  }
+}
+
+function filtrarPerfilMaquina(filter) {
+  if (!FLEET_MACHINE_VIEW) return;
+  FLEET_MACHINE_VIEW.filter = filter;
+  renderPerfilMaquinaFrota();
+}
+
+function ordenarPerfilMaquina(col) {
+  if (!FLEET_MACHINE_VIEW) return;
+  if (FLEET_MACHINE_VIEW.sortBy === col) {
+    FLEET_MACHINE_VIEW.sortDir = FLEET_MACHINE_VIEW.sortDir === "asc" ? "desc" : "asc";
+  } else {
+    FLEET_MACHINE_VIEW.sortBy = col;
+    FLEET_MACHINE_VIEW.sortDir = "asc";
+  }
+  renderPerfilMaquinaFrota();
+}
+
+function renderPerfilMaquinaFrota() {
+  if (!FLEET_MACHINE_VIEW) return;
+  const m = FLEET_MACHINE_VIEW.machine;
+  const sw = FLEET_MACHINE_VIEW.softwares || {};
+  const filter = FLEET_MACHINE_VIEW.filter || "all";
+  const sortBy = FLEET_MACHINE_VIEW.sortBy || "nome";
+  const sortDir = FLEET_MACHINE_VIEW.sortDir || "asc";
+
+  document.getElementById("fl-mp-hostname").textContent = m.hostname || m.id;
+  document.getElementById("fl-mp-status").innerHTML = _badgeStatusFrota(m.status);
+
+  const chainNames = (sw.chain || []).map((c) => c.name || c.id).join(" › ");
+  document.getElementById("fl-mp-chain").textContent = chainNames ? chainNames : "";
+
+  const metaEl = document.getElementById("fl-mp-meta");
+  if (metaEl) {
+    metaEl.innerHTML =
+      `<div><span>IP / Porta</span><code>${escapeHtml(m.ip_address || "—")}:${Number(m.agent_port || 8766)}</code></div>` +
+      `<div><span>MAC</span><code>${escapeHtml(m.mac_address || "—")}</code></div>` +
+      `<div><span>Hardware</span>${escapeHtml([m.manufacturer, m.hardware_model].filter(Boolean).join(" ") || "Não informado")}</div>` +
+      `<div><span>Sistema</span>${escapeHtml(m.os_caption || "Windows")}</div>` +
+      `<div><span>Último contato</span>${escapeHtml(m.last_seen_at || "Nunca")}</div>` +
+      `<div><span>Último boot</span>${escapeHtml(m.last_boot_at || "—")}</div>`;
+  }
+
+  const effectiveIds = new Set(sw.effective_ids || []);
+  const installedIds = new Set(sw.installed_ids || []);
+  const missingIds = new Set(sw.missing_ids || []);
+  const errorIds = new Set(sw.error_ids || []);
+  const installedMap = sw.installed_map || {};
+  const sources = sw.sources || {};
+
+  const instExpectedCount = Array.from(effectiveIds).filter((id) => installedIds.has(id)).length;
+  document.getElementById("fl-mp-st-exp").textContent = String(effectiveIds.size);
+  document.getElementById("fl-mp-st-inst").textContent = String(instExpectedCount);
+  document.getElementById("fl-mp-st-miss").textContent = String(missingIds.size);
+  document.getElementById("fl-mp-st-err").textContent = String(errorIds.size);
+
+  const chipsBox = document.getElementById("fl-mp-filter-chips");
+  if (chipsBox) {
+    chipsBox.querySelectorAll("button[data-mp-filter]").forEach((btn) => {
+      const f = btn.dataset.mpFilter;
+      btn.classList.toggle("active", f === filter);
+      if (f === "all") btn.textContent = `Todos (${effectiveIds.size})`;
+      else if (f === "missing") btn.textContent = `Faltando (${missingIds.size})`;
+      else if (f === "installed") btn.textContent = `Instalados (${instExpectedCount})`;
+      else if (f === "error") btn.textContent = `Com erro (${errorIds.size})`;
+    });
+  }
+
+  document.querySelectorAll("button[data-mp-sort]").forEach((btn) => {
+    const col = btn.dataset.mpSort;
+    const isSorted = sortBy === col;
+    btn.classList.toggle("sorted", isSorted);
+    const arrow = btn.querySelector(".sort-arrow");
+    if (arrow) arrow.textContent = isSorted ? (sortDir === "asc" ? "↑" : "↓") : "↕";
+  });
+
+  const btnInst = document.getElementById("fl-mp-btn-install");
+  if (btnInst) btnInst.disabled = missingIds.size === 0;
+
+  const q = (document.getElementById("fl-mp-search")?.value || "").trim().toLowerCase();
+  const catMap = {};
+  (CATALOGO || []).forEach((item) => { catMap[item.id] = item; });
+  const locNameMap = { machine: "Exceção" };
+  (sw.chain || []).forEach((c) => { locNameMap[c.id] = c.name || c.id; });
+
+  const entries = [];
+  Array.from(effectiveIds).forEach((sid) => {
+    const info = catMap[sid] || { id: sid, nome: sid, categoria: "" };
+    if (q && !info.nome.toLowerCase().includes(q) && !(info.categoria || "").toLowerCase().includes(q)) return;
+
+    const stObj = installedMap[sid];
+    const isErr = errorIds.has(sid);
+    const isInst = installedIds.has(sid);
+    const isMiss = missingIds.has(sid);
+
+    if (filter === "missing" && !isMiss) return;
+    if (filter === "installed" && !isInst) return;
+    if (filter === "error" && !isErr) return;
+
+    const srcLabel = locNameMap[sources[sid]] || sources[sid] || "Perfil";
+    const statusRank = isErr ? 0 : isMiss ? 1 : 2;
+    entries.push({ info, stObj, isErr, isInst, srcLabel, statusRank });
+  });
+
+  const mul = sortDir === "desc" ? -1 : 1;
+  entries.sort((a, b) => {
+    let cmp = 0;
+    if (sortBy === "origem") {
+      cmp = a.srcLabel.localeCompare(b.srcLabel, "pt-BR", { sensitivity: "base" });
+    } else if (sortBy === "status") {
+      cmp = a.statusRank - b.statusRank;
+    } else {
+      cmp = (a.info.nome || "").localeCompare(b.info.nome || "", "pt-BR", { sensitivity: "base" });
+    }
+    if (cmp === 0) cmp = (a.info.nome || "").localeCompare(b.info.nome || "", "pt-BR", { sensitivity: "base" });
+    return cmp * mul;
+  });
+
+  const listEl = document.getElementById("fl-mp-sw-list");
+  if (listEl) {
+    if (!entries.length) {
+      listEl.innerHTML = '<tr><td colspan="3" style="padding:20px; text-align:center; color:var(--text-muted);">Nenhum software neste filtro.</td></tr>';
+    } else {
+      listEl.innerHTML = entries
+        .map(({ info, stObj, isErr, isInst, srcLabel }) => {
+          let stBadge = '<span class="badge b-manual">Faltando</span>';
+          if (isErr) stBadge = '<span class="badge b-falha">Erro</span>';
+          else if (isInst) stBadge = '<span class="badge b-ok">Instalado</span>';
+          const detHtml = stObj && stObj.detail
+            ? `<div class="fleet-profile-sw-detail">${escapeHtml(stObj.detail)}</div>`
+            : "";
+          return (
+            `<tr>` +
+              `<td><div style="font-weight:500;">${escapeHtml(info.nome)}</div><div class="small">${escapeHtml(info.categoria || "")}</div>${detHtml}</td>` +
+              `<td><span class="badge">${escapeHtml(srcLabel)}</span></td>` +
+              `<td>${stBadge}</td>` +
+            `</tr>`
+          );
+        })
+        .join("");
+    }
+  }
+}
+
+async function varrerMaquinaDoPerfil() {
+  if (!FLEET_MACHINE_VIEW?.machine) return;
+  await varrerMaquinaFrota(FLEET_MACHINE_VIEW.machine.id);
+}
+
+async function instalarFaltantesDoPerfil() {
+  if (!FLEET_MACHINE_VIEW?.machine) return;
+  const m = FLEET_MACHINE_VIEW.machine;
+  const resp = await fleetFetch("/api/fleet/deploy", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      scope_type: "machines",
+      machine_ids: [m.id],
+      name: `Faltantes — ${m.hostname}`,
+      only_missing: true,
+      max_concurrent: 1,
+    }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data.ok) {
+    toast(data.error || "Não foi possível iniciar a instalação.", "fi-sr-exclamation");
+    return;
+  }
+  toast(`Wake enviado para ${m.hostname}. Acompanhe no console ou na aba Bancada.`);
+  carregarFrotaDeployments();
+}
+
+function editarRegrasDoPerfil() {
+  if (!FLEET_MACHINE_VIEW?.machine) return;
+  const mid = FLEET_MACHINE_VIEW.machine.id;
+  document.getElementById("modal-fleet-machine-profile").close();
+  abrirModalOverridesMaquina(mid);
+}
+
+function editarCadastroDoPerfil() {
+  if (!FLEET_MACHINE_VIEW?.machine) return;
+  const m = FLEET_MACHINE_VIEW.machine;
+  if (!FLEET_PAGE_ITEMS.some((x) => x.id === m.id)) {
+    FLEET_PAGE_ITEMS.push(m);
+  }
+  document.getElementById("modal-fleet-machine-profile").close();
+  abrirModalEditarMaquinaFrota(m.id);
+}
+
 async function abrirModalOverridesMaquina(machineId) {
   const resp = await fleetFetch(`/api/fleet/machine-detail?machine_id=${encodeURIComponent(machineId)}`);
   if (!resp.ok) return;
@@ -375,8 +1183,9 @@ async function abrirModalOverridesMaquina(machineId) {
     id: machineId,
     inherited: new Set(sw.inherited_ids || []),
     rules: { ...(sw.overrides || {}) },
+    installedMap: sw.installed_map || {},
   };
-  document.getElementById("fl-prof-title").textContent = `Exceções da máquina — ${data.machine?.hostname || machineId}`;
+  document.getElementById("fl-prof-title").textContent = `Softwares e exceções — ${data.machine?.hostname || machineId}`;
   document.getElementById("fl-prof-search").value = "";
   renderListaPerfilFrota();
   document.getElementById("modal-fleet-profile").showModal();
@@ -398,9 +1207,20 @@ function renderListaPerfilFrota() {
     if (q && !sw.nome.toLowerCase().includes(q) && !(sw.categoria || "").toLowerCase().includes(q)) return;
 
     const inhLabel = inh ? '<span class="badge b-ok">Herdado</span>' : '<span class="badge b-pendente">Fora da base</span>';
+    let instBadge = "";
+    if (FLEET_PROFILE_CTX.mode === "machine") {
+      const stObj = (FLEET_PROFILE_CTX.installedMap || {})[sw.id];
+      if (stObj && stObj.status === "instalado") {
+        instBadge = ` <span class="badge b-ok" title="${escapeHtml(stObj.detail || "")}">Instalado</span>`;
+      } else if (stObj && stObj.status === "erro") {
+        instBadge = ` <span class="badge b-falha" title="${escapeHtml(stObj.detail || "")}">Erro</span>`;
+      } else if (effective) {
+        instBadge = ' <span class="badge b-manual">Faltando</span>';
+      }
+    }
     rows.push(
       `<div class="fleet-rule-row">` +
-        `<div><strong>${escapeHtml(sw.nome)}</strong> <span class="small">${escapeHtml(sw.categoria || "")}</span> ${inhLabel}</div>` +
+        `<div><strong>${escapeHtml(sw.nome)}</strong> <span class="small">${escapeHtml(sw.categoria || "")}</span> ${inhLabel}${instBadge}</div>` +
         `<div class="fleet-seg">` +
           `<button type="button" class="${rule === "inherit" ? "active-inherit" : ""}" data-sw-id="${escapeHtml(sw.id)}" data-sw-mode="inherit">Herdar</button>` +
           `<button type="button" class="${rule === "include" ? "active-include" : ""}" data-sw-id="${escapeHtml(sw.id)}" data-sw-mode="include">+ Incluir</button>` +
@@ -412,12 +1232,29 @@ function renderListaPerfilFrota() {
   listEl.innerHTML = rows.join("") || '<div style="padding:16px; color:var(--text-muted); text-align:center;">Nenhum software corresponde ao filtro.</div>';
   const cEl = document.getElementById("fl-prof-count");
   if (cEl) cEl.textContent = `${effCount} efetivo(s)`;
+  const bulkEl = document.getElementById("fl-prof-bulk-hint");
+  if (bulkEl) {
+    bulkEl.textContent = q
+      ? `Aplicar aos ${rows.length} software(s) filtrado(s):`
+      : `Aplicar a todos os ${rows.length} software(s):`;
+  }
 }
 
 function definirRegraPerfil(swId, mode) {
   if (!FLEET_PROFILE_CTX) return;
   if (mode === "inherit") delete FLEET_PROFILE_CTX.rules[swId];
   else FLEET_PROFILE_CTX.rules[swId] = mode;
+  renderListaPerfilFrota();
+}
+
+function aplicarRegraEmLotePerfil(mode) {
+  if (!FLEET_PROFILE_CTX) return;
+  const q = (document.getElementById("fl-prof-search")?.value || "").trim().toLowerCase();
+  (CATALOGO || []).forEach((sw) => {
+    if (q && !sw.nome.toLowerCase().includes(q) && !(sw.categoria || "").toLowerCase().includes(q)) return;
+    if (mode === "inherit") delete FLEET_PROFILE_CTX.rules[sw.id];
+    else FLEET_PROFILE_CTX.rules[sw.id] = mode;
+  });
   renderListaPerfilFrota();
 }
 
@@ -509,6 +1346,7 @@ async function excluirMaquinaFrota(id, hostname) {
   });
   if (resp.ok) {
     FLEET_SELECTED_MACHINES.delete(id);
+    atualizarBarraSelecaoFrota();
     toast(`Removida: ${hostname}`);
     carregarFrota(false);
   }
@@ -543,6 +1381,103 @@ async function enviarImportacaoOcs() {
   carregarFrota(true);
 }
 
+async function varrerMaquinaFrota(machineId) {
+  const item = FLEET_PAGE_ITEMS.find((x) => x.id === machineId);
+  toast(`Solicitando varredura em ${item ? item.hostname : machineId}...`);
+  const resp = await fleetFetch("/api/fleet/rescan", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ machine_id: machineId }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data.ok) {
+    toast(data.error || "Não foi possível acionar a varredura.", "fi-sr-exclamation");
+    return;
+  }
+  toast(`Varredura iniciada em ${data.hostname || machineId}. Atualizando em instantes...`);
+}
+
+async function varrerEscopoFrota(locId) {
+  const loc = FLEET_LOCATIONS.find((l) => l.id === locId);
+  const max_concurrent = parseInt(document.getElementById("fl-max-conc")?.value || "5", 10) || 5;
+  const resp = await fleetFetch("/api/fleet/rescan", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      scope_type: loc ? loc.kind : "global",
+      scope_id: loc ? loc.id : "global",
+      max_concurrent,
+    }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data.ok) {
+    toast(data.error || "Não foi possível iniciar a varredura.", "fi-sr-exclamation");
+    return;
+  }
+  toast(`Varredura disparada para ${data.count} máquina(s) em ${loc ? loc.name : "Global"}.`);
+}
+
+async function varrerFrota() {
+  const max_concurrent = parseInt(document.getElementById("fl-max-conc")?.value || "5", 10) || 5;
+  let payload;
+  if (FLEET_SELECTED_MACHINES.size > 0) {
+    payload = {
+      machine_ids: Array.from(FLEET_SELECTED_MACHINES),
+      max_concurrent,
+    };
+  } else {
+    const cur = FLEET_LOCATIONS.find((l) => l.id === FLEET_SELECTED_LOC);
+    payload = {
+      scope_type: cur ? cur.kind : "global",
+      scope_id: cur ? cur.id : "global",
+      max_concurrent,
+    };
+  }
+
+  const resp = await fleetFetch("/api/fleet/rescan", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data.ok) {
+    toast(data.error || "Não foi possível iniciar a varredura.", "fi-sr-exclamation");
+    return;
+  }
+  if (data.count === 1 && data.hostname) {
+    toast(`Varredura iniciada em ${data.hostname}. Atualizando em instantes...`);
+  } else {
+    toast(`Varredura disparada para ${data.count} máquina(s). O inventário será atualizado automaticamente.`);
+  }
+}
+
+async function dispararImplantacaoEscopo(locId) {
+  const loc = FLEET_LOCATIONS.find((l) => l.id === locId);
+  if (!loc || loc.id === "global") {
+    toast("Selecione uma sala, andar ou máquinas específicas para instalar.", "fi-sr-exclamation");
+    return;
+  }
+  const max_concurrent = parseInt(document.getElementById("fl-max-conc")?.value || "5", 10) || 5;
+  const resp = await fleetFetch("/api/fleet/deploy", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      scope_type: loc.kind,
+      scope_id: loc.id,
+      name: `Faltantes — ${loc.name}`,
+      only_missing: true,
+      max_concurrent,
+    }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data.ok) {
+    toast(data.error || "Não foi possível iniciar a fila.", "fi-sr-exclamation");
+    return;
+  }
+  toast(`Fila iniciada em ${loc.name}: ${data.deployment.targets.length} PC(s).`);
+  carregarFrotaDeployments();
+}
+
 async function dispararImplantacaoFrota() {
   const max_concurrent = parseInt(document.getElementById("fl-max-conc")?.value || "5", 10) || 5;
   let payload;
@@ -555,9 +1490,11 @@ async function dispararImplantacaoFrota() {
     };
   } else {
     const cur = FLEET_LOCATIONS.find((l) => l.id === FLEET_SELECTED_LOC);
-    if (!cur || cur.id === "global") {
-      toast("Selecione uma categoria, sala ou marque máquinas específicas para disparar a fila.", "fi-sr-exclamation");
-      return;
+    if (!cur) return;
+    if (cur.id === "global") {
+      if (!confirm("Deseja realmente disparar a instalação de softwares faltantes para TODAS as máquinas do Campus (Global)?")) {
+        return;
+      }
     }
     payload = {
       scope_type: cur.kind,
@@ -625,6 +1562,15 @@ async function abrirModalKitServico() {
   const prev = document.getElementById("fl-kit-preview");
   if (prev) prev.value = FLEET_AGENT_KIT.install_bat || "";
   document.getElementById("modal-fleet-agent-kit").showModal();
+}
+
+function baixarKitCompletoServico() {
+  if (!FLEET_AGENT_KIT) return;
+  baixarArquivoKit("install_bat", "Instalar_Servico_LabSync.bat");
+  setTimeout(() => {
+    baixarArquivoKit("agent_ps1", "LabSyncAgent.ps1");
+  }, 200);
+  toast("Baixando Instalar_Servico_LabSync.bat e LabSyncAgent.ps1...");
 }
 
 function baixarArquivoKit(key, filename) {

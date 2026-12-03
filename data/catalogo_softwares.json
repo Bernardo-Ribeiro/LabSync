@@ -1486,5 +1486,23 @@
     "ordem": 118,
     "check_registry": "SoftLux",
     "create_shortcut": true
+  },
+  {
+    "id": "obs_studio",
+    "nome": "OBS Studio",
+    "aliases": [
+      "obs studio"
+    ],
+    "categoria": "Personalizados",
+    "winget_id": "OBSProject.OBSStudio",
+    "url_fallback": "https://obsproject.com/",
+    "nome_preferido": "",
+    "filtro": "",
+    "nota": "Detectado via Winget [nullsoft] (OBS Project) — v33.0.3.",
+    "fase_ps1": "silencioso",
+    "padrao_arquivo": "*OBS-Studio-*-Windows-x64-Installer*.exe",
+    "args_ps1": "/allusers /S",
+    "create_shortcut": true,
+    "ordem": 99
   }
 ]

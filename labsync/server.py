@@ -901,6 +901,18 @@ class RequestHandler(BaseHTTPRequestHandler):
                 f"Bancada conectada: {sess['hostname']} ({client_ip}) — {sess['machine_name']} "
                 f"({len(sess['installed_ids'])} software(s) já detectados)."
             )
+            synced = STATE.fleet_db.sync_inventory_from_workbench(
+                sess.get("hostname", ""),
+                sess.get("installed_ids") or [],
+                detected_map=data.get("detected") if isinstance(data.get("detected"), dict) else None,
+                ip_address=client_ip,
+            )
+            if synced:
+                STATE.fleet_log(
+                    f"[Bancada → Frota] {synced['hostname']} ({client_ip}): "
+                    f"{synced['installed_count']} software(s) sincronizado(s)."
+                )
+                STATE.emit("fleet_update", {"event": "workbench_sync", "machine_id": synced["machine_id"]})
             if mq_payload:
                 STATE.emit("machine_update", mq_payload)
             self._emit_workbench()
@@ -923,6 +935,17 @@ class RequestHandler(BaseHTTPRequestHandler):
                     "instalacoes": STATE.maquinas_data["instalacoes"],
                 }
             STATE.log(f"Bancada [{sess['hostname']}] scan atualizado: {len(sess['installed_ids'])} software(s) instalados.")
+            synced = STATE.fleet_db.sync_inventory_from_workbench(
+                sess.get("hostname", ""),
+                sess.get("installed_ids") or [],
+                detected_map=data.get("detected") if isinstance(data.get("detected"), dict) else None,
+            )
+            if synced:
+                STATE.fleet_log(
+                    f"[Bancada → Frota] {synced['hostname']}: "
+                    f"inventário atualizado ({synced['installed_count']} software(s))."
+                )
+                STATE.emit("fleet_update", {"event": "workbench_sync", "machine_id": synced["machine_id"]})
             STATE.emit("machine_update", mq_payload)
             self._emit_workbench()
             self._send_json({"ok": True, "session": sess})

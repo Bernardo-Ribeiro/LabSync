@@ -579,6 +579,24 @@ class FleetDB:
             self._conn.commit()
             return cur.rowcount > 0
 
+    def move_machines(self, machine_ids: list[str], location_id: str) -> int:
+        """Move uma ou mais máquinas para outro local/sala da hierarquia."""
+        loc_clean = (location_id or "").strip()
+        clean_ids = [str(mid).strip() for mid in (machine_ids or []) if str(mid).strip()]
+        if not clean_ids:
+            raise ValueError("Nenhuma máquina informada para mover.")
+        now = _now_str()
+        with self._lock:
+            if not self.get_location(loc_clean):
+                raise ValueError(f"Local de destino '{loc_clean}' não encontrado.")
+            ph = ",".join("?" for _ in clean_ids)
+            cur = self._conn.execute(
+                f"UPDATE fleet_machines SET location_id = ?, updated_at = ? WHERE id IN ({ph})",
+                [loc_clean, now, *clean_ids],
+            )
+            self._conn.commit()
+            return cur.rowcount
+
     def replace_machine_inventory(
         self,
         machine_id: str,
@@ -591,7 +609,10 @@ class FleetDB:
             for it in installed_items:
                 if not isinstance(it, dict):
                     continue
-                sw_id = str(it.get("software_id") or "").strip()
+                raw_sw_id = it.get("software_id")
+                if not isinstance(raw_sw_id, str):
+                    continue
+                sw_id = raw_sw_id.strip()
                 st = str(it.get("status") or "instalado").strip().lower()
                 if not sw_id or st not in VALID_INSTALLED_STATUSES:
                     continue
@@ -608,6 +629,49 @@ class FleetDB:
                 (inventory_hash[:128], now, now, machine_id),
             )
             self._conn.commit()
+
+    def sync_inventory_from_workbench(
+        self,
+        hostname: str,
+        installed_ids: list[str],
+        detected_map: dict[str, str] | None = None,
+        ip_address: str = "",
+    ) -> dict[str, Any] | None:
+        """Sincroniza inventário detectado pela Bancada na máquina correspondente da Frota (se cadastrada)."""
+        host = (hostname or "").strip()
+        if not host:
+            return None
+        det = detected_map if isinstance(detected_map, dict) else {}
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id, hostname FROM fleet_machines WHERE hostname = ? COLLATE NOCASE",
+                (host,),
+            ).fetchone()
+            if not row:
+                return None
+            mid = row["id"]
+            items = [
+                {
+                    "software_id": str(sid).strip(),
+                    "status": "instalado",
+                    "detail": str(det.get(sid) or "Detectado via Bancada"),
+                }
+                for sid in (installed_ids or [])
+                if isinstance(sid, str) and sid.strip()
+            ]
+            # Recalcula hash canônico igual ao agente
+            import hashlib
+
+            canon = "|".join(f"{it['software_id']}:instalado" for it in sorted(items, key=lambda x: x["software_id"]))
+            inv_hash = hashlib.sha256(canon.encode("utf-8")).hexdigest()
+            self.replace_machine_inventory(mid, items, inventory_hash=inv_hash)
+            if ip_address:
+                self._conn.execute(
+                    "UPDATE fleet_machines SET ip_address = ?, updated_at = ? WHERE id = ?",
+                    (ip_address[:45], _now_str(), mid),
+                )
+                self._conn.commit()
+            return {"machine_id": mid, "hostname": row["hostname"], "installed_count": len(items)}
 
     def process_agent_checkin(self, payload: dict[str, Any], source_ip: str = "") -> dict[str, Any]:
         """Processa check-in no boot: só exige envio completo do inventário se o hash mudou."""
@@ -734,8 +798,10 @@ class FleetDB:
         compliance: str = "",
         page: int = 1,
         page_size: int = 25,
+        sort_by: str = "hostname",
+        sort_dir: str = "asc",
     ) -> dict[str, Any]:
-        """Consulta filtrada e paginada no servidor para suportar 200+ PCs sem travar a interface."""
+        """Consulta filtrada, ordenada e paginada no servidor para suportar 200+ PCs sem travar a interface."""
         page_num = max(1, int(page or 1))
         size_num = max(1, min(MAX_PAGE_SIZE, int(page_size or 25)))
         q_clean = (q or "").strip()
@@ -745,6 +811,10 @@ class FleetDB:
         model_clean = (model or "").strip()
         sw_clean = (software_id or "").strip()
         comp_clean = (compliance or "").strip().lower()
+        sort_col = (sort_by or "hostname").strip().lower()
+        if sort_col not in ("hostname", "location", "ip", "status", "last_seen", "compliance", "installed"):
+            sort_col = "hostname"
+        sort_desc = (sort_dir or "asc").strip().lower() == "desc"
 
         with self._lock:
             clauses: list[str] = []
@@ -786,14 +856,19 @@ class FleetDB:
             """
             rows = [dict(r) for r in self._conn.execute(base_sql, params).fetchall()]
 
-            # Enriquecimento com herança/conformidade (em lote, com cache por localização)
+            # Enriquecimento com herança/conformidade e caminho completo (em lote, com cache por localização)
             loc_eff_cache: dict[str, set[str]] = {}
+            loc_path_cache: dict[str, str] = {}
             enriched: list[dict[str, Any]] = []
             for r in rows:
                 lid = r["location_id"]
                 if lid not in loc_eff_cache:
-                    loc_eff_cache[lid] = set(self.resolve_location_effective_softwares(lid)["effective_ids"])
+                    resolved_loc = self.resolve_location_effective_softwares(lid)
+                    loc_eff_cache[lid] = set(resolved_loc["effective_ids"])
+                    chain_names = [c["name"] for c in resolved_loc.get("chain", []) if c["id"] != "global"]
+                    loc_path_cache[lid] = " › ".join(chain_names) if chain_names else (r.get("location_name") or "Global (Base do Campus)")
                 eff = set(loc_eff_cache[lid])
+                r["location_path"] = loc_path_cache[lid]
                 overrides = self.get_machine_overrides(r["id"])
                 for sid, mode in overrides.items():
                     if mode == "include":
@@ -831,6 +906,38 @@ class FleetDB:
                 r["overrides_count"] = len(overrides)
                 enriched.append(r)
 
+            # Ordenação server-side antes da paginação
+            status_rank = {"installing": 0, "waiting_manual": 1, "online": 2, "sleeping": 3, "offline": 4}
+            comp_rank = {"error": 0, "missing": 1, "compliant": 2}
+
+            def _ip_key(ip_str: str) -> tuple[int, tuple[int, ...], str]:
+                parts = (ip_str or "").strip().split(".")
+                if len(parts) == 4 and all(p.isdigit() for p in parts):
+                    return (0, tuple(int(p) for p in parts), ip_str)
+                return (1, (), (ip_str or "").lower())
+
+            def _sort_key(item: dict[str, Any]) -> Any:
+                h = (item.get("hostname") or "").lower()
+                if sort_col == "location":
+                    return ((item.get("location_path") or "").lower(), h)
+                if sort_col == "ip":
+                    return (_ip_key(item.get("ip_address") or ""), h)
+                if sort_col == "status":
+                    return (status_rank.get(item.get("status") or "offline", 9), h)
+                if sort_col == "last_seen":
+                    return (item.get("last_seen_at") or "", h)
+                if sort_col == "compliance":
+                    return (
+                        comp_rank.get(item.get("compliance") or "compliant", 9),
+                        -int(item.get("missing_count") or 0),
+                        h,
+                    )
+                if sort_col == "installed":
+                    return (int(item.get("installed_count") or 0), h)
+                return h
+
+            enriched.sort(key=_sort_key, reverse=sort_desc)
+
             total = len(enriched)
             total_pages = max(1, math.ceil(total / size_num))
             if page_num > total_pages:
@@ -850,6 +957,8 @@ class FleetDB:
                 "page": page_num,
                 "page_size": size_num,
                 "total_pages": total_pages,
+                "sort_by": sort_col,
+                "sort_dir": "desc" if sort_desc else "asc",
                 "facets": {
                     "status_counts": status_counts,
                     "compliance_counts": compliance_counts,

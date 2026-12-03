@@ -20,6 +20,8 @@ DEFAULT_AGENT_PORT = 8766
 MIN_AGENT_PORT = 1024
 MAX_AGENT_PORT = 65535
 DEFAULT_MAX_SKEW_SECONDS = 60
+PBKDF2_ITERATIONS = 200_000
+MIN_ADMIN_PASSWORD_LEN = 8
 
 _SLUG_CLEAN_RE = re.compile(r"[^a-z0-9]+")
 _NONCE_RE = re.compile(r"^[A-Fa-f0-9_-]{8,128}$")
@@ -80,6 +82,67 @@ def ensure_fleet_secret(secret_path: Path) -> str:
         tmp_path.unlink(missing_ok=True)
         raise
     return new_secret
+
+
+def hash_admin_password(password: str, iterations: int = PBKDF2_ITERATIONS) -> str:
+    """Gera hash PBKDF2-HMAC-SHA256 com salt aleatório (nunca armazena senha em texto puro)."""
+    pw = password or ""
+    if len(pw) < MIN_ADMIN_PASSWORD_LEN:
+        raise ValueError(f"A senha deve ter pelo menos {MIN_ADMIN_PASSWORD_LEN} caracteres.")
+    salt = secrets.token_bytes(16)
+    dk = hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), salt, int(iterations))
+    return f"pbkdf2_sha256${int(iterations)}${salt.hex()}${dk.hex()}"
+
+
+def verify_admin_password(password: str, stored_hash: str) -> bool:
+    """Verifica senha contra hash PBKDF2-HMAC-SHA256 em tempo constante."""
+    if not password or not stored_hash:
+        return False
+    parts = stored_hash.strip().split("$")
+    if len(parts) != 4 or parts[0] != "pbkdf2_sha256":
+        return False
+    try:
+        iterations = int(parts[1])
+        salt = bytes.fromhex(parts[2])
+        expected = bytes.fromhex(parts[3])
+    except ValueError:
+        return False
+    if iterations < 10_000 or not salt or not expected:
+        return False
+    actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+    return hmac.compare_digest(actual, expected)
+
+
+def save_admin_password_hash(hash_path: Path, password: str) -> str:
+    """Salva somente o hash PBKDF2 da senha administrativa com permissão 0600."""
+    hash_path = Path(hash_path)
+    hash_path.parent.mkdir(parents=True, exist_ok=True)
+    digest = hash_admin_password(password)
+    tmp_path = hash_path.with_name(f".{hash_path.name}.tmp")
+    fd = os.open(str(tmp_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(digest + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.chmod(tmp_path, 0o600)
+        os.replace(tmp_path, hash_path)
+    except OSError:
+        tmp_path.unlink(missing_ok=True)
+        raise
+    return digest
+
+
+def load_admin_password_hash(hash_path: Path) -> str:
+    """Carrega o hash PBKDF2 salvo em disco, se existir."""
+    p = Path(hash_path)
+    if not p.exists():
+        return ""
+    try:
+        val = p.read_text(encoding="utf-8").strip()
+        return val if val.startswith("pbkdf2_sha256$") else ""
+    except OSError:
+        return ""
 
 
 class NonceCache:
