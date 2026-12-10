@@ -19,7 +19,7 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import smb_client, software_discovery
-from .config import APP_CONFIG, FLEET_ADMIN_TOKEN_PATH, MAX_UPLOAD_BYTES, OUTPUT_DIR, STATIC_DIR
+from .config import APP_CONFIG, BASE_DIR, FLEET_ADMIN_TOKEN_PATH, MAX_UPLOAD_BYTES, OUTPUT_DIR, STATIC_DIR
 from .fleet_api import handle_fleet_get, handle_fleet_post
 from .fleet_security import is_loopback_ip, sign_payload, validate_server_url
 from .inventory import (
@@ -47,6 +47,24 @@ from .workbench import (
 )
 
 logger = logging.getLogger("labsync.server")
+
+
+_HTML_INCLUDE_RE = re.compile(r"<!--\s*@include\s+([a-zA-Z0-9_./-]+)\s*-->")
+
+
+def _render_html_with_partials(html_file: Path, static_root: Path) -> bytes:
+    """Resolve diretivas <!-- @include partials/... --> dentro de STATIC_DIR sem dependências externas."""
+    raw = html_file.read_text(encoding="utf-8")
+
+    def _replace(match: re.Match[str]) -> str:
+        rel = match.group(1).strip()
+        target = (static_root / rel).resolve()
+        if not target.is_relative_to(static_root) or not target.is_file():
+            logger.warning("Partial HTML não encontrado ou inválido: %s", rel)
+            return ""
+        return target.read_text(encoding="utf-8")
+
+    return _HTML_INCLUDE_RE.sub(_replace, raw).encode("utf-8")
 
 
 class RequestHandler(BaseHTTPRequestHandler):
@@ -175,9 +193,32 @@ class RequestHandler(BaseHTTPRequestHandler):
     def _emit_workbench(self) -> None:
         STATE.emit("workbench_update", self._workbench_snapshot_payload())
 
+    def _send_static_file(self, filename: str, content_type: str) -> None:
+        static_root = STATIC_DIR.resolve()
+        static_file = (static_root / filename).resolve()
+        if not static_file.is_relative_to(static_root) or not static_file.exists():
+            self.send_error(HTTPStatus.NOT_FOUND, f"{filename} não encontrado")
+            return
+        body = (
+            _render_html_with_partials(static_file, static_root)
+            if content_type.startswith("text/html")
+            else static_file.read_bytes()
+        )
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self._send_security_headers()
+        self.end_headers()
+        self.wfile.write(body)
+
     STATIC_ROUTES: dict[str, tuple[str, str]] = {
         "/": ("index.html", "text/html; charset=utf-8"),
         "/index.html": ("index.html", "text/html; charset=utf-8"),
+        "/downloads": ("index.html", "text/html; charset=utf-8"),
+        "/computadores": ("index.html", "text/html; charset=utf-8"),
+        "/laboratorios": ("index.html", "text/html; charset=utf-8"),
+        "/frota": ("index.html", "text/html; charset=utf-8"),
         "/styles.css": ("styles.css", "text/css; charset=utf-8"),
         "/app.js": ("app.js", "application/javascript; charset=utf-8"),
         "/fleet.js": ("fleet.js", "application/javascript; charset=utf-8"),
@@ -194,14 +235,18 @@ class RequestHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         if parsed.path in self.STATIC_ROUTES:
             filename, content_type = self.STATIC_ROUTES[parsed.path]
-            static_root = STATIC_DIR.resolve()
-            static_file = (static_root / filename).resolve()
-            if not static_file.is_relative_to(static_root) or not static_file.exists():
-                self.send_error(HTTPStatus.NOT_FOUND, f"{filename} não encontrado")
+            self._send_static_file(filename, content_type)
+            return
+
+        if parsed.path in ("/manual", "/docs/manual-labsync.html"):
+            docs_root = (BASE_DIR / "docs").resolve()
+            manual_file = (docs_root / "manual-labsync.html").resolve()
+            if not manual_file.is_relative_to(docs_root) or not manual_file.is_file():
+                self.send_error(HTTPStatus.NOT_FOUND, "Manual não encontrado")
                 return
-            body = static_file.read_bytes()
+            body = manual_file.read_bytes()
             self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-cache")
             self._send_security_headers()
@@ -222,6 +267,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
 
         if parsed.path in ("/bancada", "/api/workbench/script.ps1"):
+            accept_hdr = (self.headers.get("Accept") or "").lower()
+            if parsed.path == "/bancada" and "text/html" in accept_hdr:
+                self._send_static_file("index.html", "text/html; charset=utf-8")
+                return
             with STATE.lock:
                 catalogo_copy = list(STATE.catalogo)
             ps1 = gerar_script_bancada_ps1(self._server_base_url(), catalogo_copy)
@@ -909,7 +958,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             )
             if synced:
                 STATE.fleet_log(
-                    f"[Bancada → Frota] {synced['hostname']} ({client_ip}): "
+                    f"[Bancada → Laboratórios] {synced['hostname']} ({client_ip}): "
                     f"{synced['installed_count']} software(s) sincronizado(s)."
                 )
                 STATE.emit("fleet_update", {"event": "workbench_sync", "machine_id": synced["machine_id"]})
@@ -942,7 +991,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             )
             if synced:
                 STATE.fleet_log(
-                    f"[Bancada → Frota] {synced['hostname']}: "
+                    f"[Bancada → Laboratórios] {synced['hostname']}: "
                     f"inventário atualizado ({synced['installed_count']} software(s))."
                 )
                 STATE.emit("fleet_update", {"event": "workbench_sync", "machine_id": synced["machine_id"]})
@@ -1229,11 +1278,11 @@ def run_server(
         print(f"Modo Proxy Reverso:         ATIVO (X-Forwarded-For/Proto confiáveis de localhost)")
         if cfg_url:
             print(f"URL externa (Apache):       {cfg_url}")
-        print(f"Token Admin TI (Frota):     {FLEET_ADMIN_TOKEN_PATH} (obrigatório em todas as sessões)")
+        print(f"Token Admin TI (Laboratórios): {FLEET_ADMIN_TOKEN_PATH} (obrigatório em todas as sessões)")
     elif host in ("0.0.0.0", "", "::"):
         print(f"Acesso na rede (Bancada):   {lan_url}")
         print(f"Comando no PC da bancada:   irm {lan_url}/bancada | iex")
-        print(f"Token Admin TI (Frota):     {FLEET_ADMIN_TOKEN_PATH} (exigido fora de localhost)")
+        print(f"Token Admin TI (Laboratórios): {FLEET_ADMIN_TOKEN_PATH} (exigido fora de localhost)")
     else:
         print("Aviso: servidor escutando apenas localmente. Use --host 0.0.0.0 ou --trust-proxy atrás do Apache.")
     print("Pressione Ctrl+C para encerrar.")

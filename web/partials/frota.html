@@ -1,0 +1,181 @@
+    <!-- Tela Laboratórios (Hierarquia Multi-nível, Visão Agrupada, Ordenação Server-Side e Drawer) -->
+    <div id="view-frota" style="display:none;">
+      <div class="stats" style="grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));">
+        <button type="button" class="stat stat-filter active" data-fl-kpi="all" onclick="toggleFiltroKpiFrota('all')" title="Mostrar todas as máquinas do escopo">
+          <span class="label">Máquinas (escopo)</span>
+          <span class="val" id="fl-st-total">0</span>
+        </button>
+        <button type="button" class="stat stat-filter" data-fl-kpi="sleeping" onclick="toggleFiltroKpiFrota('sleeping')" title="Filtrar máquinas dormentes / prontas">
+          <span class="label"><span class="status-dot green" aria-hidden="true"></span> Dormentes / Prontas</span>
+          <span class="val" id="fl-st-sleep" style="color:var(--green);">0</span>
+        </button>
+        <button type="button" class="stat stat-filter" data-fl-kpi="installing" onclick="toggleFiltroKpiFrota('installing')" title="Filtrar máquinas instalando ao vivo">
+          <span class="label"><span class="status-dot blue" aria-hidden="true"></span> Instalando ao vivo</span>
+          <span class="val" id="fl-st-inst" style="color:var(--blue);">0</span>
+        </button>
+        <button type="button" class="stat stat-filter" data-fl-kpi="missing" onclick="toggleFiltroKpiFrota('missing')" title="Filtrar máquinas com softwares faltando">
+          <span class="label"><span class="status-dot amber" aria-hidden="true"></span> Faltam softwares</span>
+          <span class="val" id="fl-st-miss" style="color:var(--amber);">0</span>
+        </button>
+        <button type="button" class="stat stat-filter" data-fl-kpi="error" onclick="toggleFiltroKpiFrota('error')" title="Filtrar máquinas com erro">
+          <span class="label"><span class="status-dot red" aria-hidden="true"></span> Com erro</span>
+          <span class="val" id="fl-st-err" style="color:var(--red);">0</span>
+        </button>
+      </div>
+
+      <div class="fleet-layout">
+        <!-- Sidebar: Hierarquia Multi-nível Recolhível (Campus -> Bloco -> Andar -> Sala) -->
+        <aside class="card" aria-labelledby="fl-sidebar-heading" style="margin-bottom:0;">
+          <div class="card-header" style="margin-bottom:10px;">
+            <h2 class="card-title" id="fl-sidebar-heading"><i class="fi fi-sr-sitemap" aria-hidden="true"></i> Campus e Locais</h2>
+            <button type="button" class="btn-sm" onclick="abrirModalNovaLocalizacao()" title="Criar bloco, andar ou sala"><i class="fi fi-sr-plus" aria-hidden="true"></i> Novo</button>
+          </div>
+          <input type="search" id="fl-loc-search" aria-label="Filtrar andar ou sala" placeholder="Filtrar andar ou sala..." oninput="renderArvoreFrota()" style="width:100%; height:30px; font-size:0.78rem; margin-bottom:8px;" />
+          <div class="fleet-tree" id="fl-tree"></div>
+          <div style="border-top:1px solid var(--border); margin-top:12px; padding-top:12px; display:grid; gap:6px;">
+            <div class="small" id="fl-selected-loc-info">Escopo: Global (Base do Campus)</div>
+            <button type="button" class="btn-sm" id="fl-btn-unassigned" onclick="toggleFiltroSemSalaFrota()" style="display:none; color:var(--amber); border-color:var(--amber-border); background:var(--amber-bg);"><i class="fi fi-sr-exclamation" aria-hidden="true"></i> <span id="fl-btn-unassigned-txt">Ver máquinas sem sala</span></button>
+            <button type="button" class="btn-sm" id="fl-btn-assign-loc" onclick="abrirModalVincularMaquinasLocal()" style="display:none;"><i class="fi fi-sr-computer" aria-hidden="true"></i> Vincular máquinas aqui</button>
+            <button type="button" class="btn-sm" onclick="abrirModalPerfilLocal()"><i class="fi fi-sr-apps-add" aria-hidden="true"></i> Perfil de softwares deste nível</button>
+            <div class="row" id="fl-loc-edit-actions" style="display:none; gap:6px;">
+              <button type="button" class="btn-sm" style="flex:1;" onclick="abrirModalEditarLocalSelecionado()"><i class="fi fi-sr-settings" aria-hidden="true"></i> Editar</button>
+              <button type="button" class="btn-sm" style="color:var(--red); border-color:var(--red-border);" onclick="excluirLocalSelecionado()" title="Excluir local" aria-label="Excluir local selecionado"><i class="fi fi-sr-trash" aria-hidden="true"></i></button>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Área Principal: Breadcrumb + Filtros Limpos + Tabela Ordenável / Agrupada -->
+        <section class="card" aria-label="Máquinas dos laboratórios" style="margin-bottom:0;">
+          <!-- Linha 1: Breadcrumb + Ações Principais (Progressive Disclosure) -->
+          <div class="card-header" style="flex-wrap:wrap; margin-bottom:12px; padding-bottom:12px; border-bottom:1px solid var(--border);">
+            <nav class="fleet-breadcrumb" id="fl-breadcrumb" aria-label="Hierarquia de local"></nav>
+            <div class="row" style="gap:6px;">
+              <button type="button" class="btn-sm" id="fl-btn-probe" onclick="verificarOnlineFrota()" title="Testar conexão TCP com o agente para saber quais máquinas estão ligadas"><i class="fi fi-sr-refresh" aria-hidden="true"></i> Verificar online</button>
+              <button type="button" class="btn-sm" onclick="varrerFrota()" title="Varrer softwares instalados nas máquinas selecionadas ou neste escopo"><i class="fi fi-sr-search" aria-hidden="true"></i> Varrer</button>
+              <button type="button" class="btn-sm btn-primary" onclick="dispararImplantacaoFrota()"><i class="fi fi-sr-bolt" aria-hidden="true"></i> Instalar faltantes</button>
+              <button type="button" class="btn-sm" onclick="abrirModalKitServico()" title="Baixar instalador do Serviço Windows"><i class="fi fi-sr-shield-check" aria-hidden="true"></i> Serviço Windows</button>
+              <details class="menu-dropdown" id="fl-more-menu">
+                <summary title="Mais ações dos laboratórios" aria-label="Mais ações dos laboratórios"><i class="fi fi-sr-menu-dots" aria-hidden="true"></i></summary>
+                <div class="menu-dropdown-panel">
+                  <button type="button" class="menu-dropdown-item" onclick="fecharMenuFrota(); abrirModalNovaMaquinaFrota()"><i class="fi fi-sr-plus" aria-hidden="true"></i> Nova máquina manual</button>
+                  <button type="button" class="menu-dropdown-item" onclick="fecharMenuFrota(); abrirModalImportarOcs()"><i class="fi fi-sr-upload" aria-hidden="true"></i> Importar CSV do OCS</button>
+                  <button type="button" class="menu-dropdown-item" onclick="fecharMenuFrota(); atualizarAgenteFrota()"><i class="fi fi-sr-download" aria-hidden="true"></i> Atualizar agente nas máquinas</button>
+                  <div class="menu-dropdown-sep"></div>
+                  <div style="padding:6px 10px; display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                    <label class="small" for="fl-max-conc">Concorrência wake</label>
+                    <input type="number" id="fl-max-conc" value="5" min="1" max="20" style="width:54px; height:26px; padding:2px 6px; font-size:0.78rem;" />
+                  </div>
+                  <div id="fl-logout-wrap" style="display:none;">
+                    <div class="menu-dropdown-sep"></div>
+                    <button type="button" class="menu-dropdown-item" id="fl-btn-logout" onclick="fecharMenuFrota(); sairOperadorFrota()" style="color:var(--red);"><i class="fi fi-sr-sign-out-alt" aria-hidden="true"></i> Sair da sessão TI</button>
+                  </div>
+                </div>
+              </details>
+            </div>
+          </div>
+
+          <!-- Linha 2: Busca + Filtros + Alternador de Visualização -->
+          <div class="row" style="justify-content:space-between; margin-bottom:12px; gap:8px;">
+            <div class="row" style="flex:1; min-width:220px; gap:8px;">
+              <input type="search" id="fl-search" aria-label="Buscar hostname, IP, MAC, sala ou modelo" placeholder="Buscar hostname, IP, MAC, sala ou modelo..." oninput="agendarBuscaFrota()" style="flex:1; min-width:190px; max-width:340px;" />
+              <select id="fl-filter-status" aria-label="Filtrar máquinas por status" onchange="sincronizarKpiEBuscarFrota()">
+                <option value="">Todos os status</option>
+                <option value="sleeping">Dormente (pronto)</option>
+                <option value="online">Online</option>
+                <option value="installing">Instalando</option>
+                <option value="waiting_manual">Aguardando manual</option>
+                <option value="offline">Offline</option>
+              </select>
+              <select id="fl-filter-compliance" aria-label="Filtrar máquinas por conformidade" onchange="sincronizarKpiEBuscarFrota()">
+                <option value="">Toda conformidade</option>
+                <option value="missing">Faltam softwares</option>
+                <option value="compliant">Atualizado</option>
+                <option value="error">Com erro</option>
+              </select>
+            </div>
+            <div class="seg-control" role="group" aria-label="Modo de visualização">
+              <button type="button" id="fl-view-btn-table" class="active" onclick="definirModoVisaoFrota('table')"><i class="fi fi-sr-list" aria-hidden="true"></i> Tabela</button>
+              <button type="button" id="fl-view-btn-grouped" onclick="definirModoVisaoFrota('grouped')"><i class="fi fi-sr-apps" aria-hidden="true"></i> Por Sala</button>
+            </div>
+          </div>
+
+          <!-- Barra contextual de ações em lote (aparece somente quando há máquinas marcadas) -->
+          <div class="fleet-bulk-bar" id="fl-bulk-bar" style="display:none;">
+            <span id="fl-bulk-count" class="tabular">0 selecionada(s)</span>
+            <div class="row" style="gap:6px;">
+              <button type="button" onclick="verificarOnlineFrota()"><i class="fi fi-sr-refresh" aria-hidden="true"></i> Verificar online</button>
+              <button type="button" onclick="varrerFrota()"><i class="fi fi-sr-search" aria-hidden="true"></i> Varrer</button>
+              <button type="button" onclick="atualizarAgenteFrota()"><i class="fi fi-sr-download" aria-hidden="true"></i> Atualizar agente</button>
+              <button type="button" onclick="abrirModalMoverMaquinas()"><i class="fi fi-sr-sitemap" aria-hidden="true"></i> Mover para sala</button>
+              <button type="button" class="bulk-accent" onclick="dispararImplantacaoFrota()"><i class="fi fi-sr-bolt" aria-hidden="true"></i> Instalar faltantes</button>
+              <button type="button" onclick="limparSelecaoFrota()" title="Limpar seleção" aria-label="Limpar seleção de máquinas"><i class="fi fi-sr-cross-small" aria-hidden="true"></i></button>
+            </div>
+          </div>
+
+          <!-- Visão Tabela Ordenável Server-Side -->
+          <div class="table-wrap" id="fl-view-table">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col" style="width:32px;"><input type="checkbox" id="fl-chk-all" aria-label="Selecionar todas as máquinas desta página" onchange="selecionarTodosFrotaPagina(this.checked)" /></th>
+                  <th scope="col"><button type="button" class="th-sort sorted" data-fl-sort="hostname" onclick="ordenarTabelaFrota('hostname')">Máquina / Hardware <span class="sort-arrow" aria-hidden="true">↑</span></button></th>
+                  <th scope="col"><button type="button" class="th-sort" data-fl-sort="location" onclick="ordenarTabelaFrota('location')">Local / Sala <span class="sort-arrow" aria-hidden="true">↕</span></button></th>
+                  <th scope="col"><button type="button" class="th-sort" data-fl-sort="ip" onclick="ordenarTabelaFrota('ip')">Rede (IP / MAC) <span class="sort-arrow" aria-hidden="true">↕</span></button></th>
+                  <th scope="col"><button type="button" class="th-sort" data-fl-sort="status" onclick="ordenarTabelaFrota('status')">Status <span class="sort-arrow" aria-hidden="true">↕</span></button></th>
+                  <th scope="col"><button type="button" class="th-sort" data-fl-sort="compliance" onclick="ordenarTabelaFrota('compliance')">Conformidade <span class="sort-arrow" aria-hidden="true">↕</span></button></th>
+                  <th scope="col" style="width:124px;">Ações</th>
+                </tr>
+              </thead>
+              <tbody id="fl-tbody"></tbody>
+            </table>
+          </div>
+
+          <!-- Visão Agrupada por Sala / Andar -->
+          <div class="fleet-groups-wrap" id="fl-view-grouped" style="display:none;"></div>
+
+          <div class="fleet-pagination">
+            <div class="row">
+              <span class="small tabular" id="fl-page-info">Página 1 de 1 (0 máquinas)</span>
+              <select id="fl-page-size" aria-label="Quantidade de máquinas por página" onchange="carregarFrotaMaquinas(1)" style="height:28px; font-size:0.78rem;">
+                <option value="25" selected>25 / pág</option>
+                <option value="50">50 / pág</option>
+                <option value="100">100 / pág</option>
+              </select>
+            </div>
+            <div class="row">
+              <button type="button" class="btn-sm" id="fl-btn-prev" onclick="mudarPaginaFrota(-1)">Anterior</button>
+              <button type="button" class="btn-sm" id="fl-btn-next" onclick="mudarPaginaFrota(1)">Próxima</button>
+            </div>
+          </div>
+
+          <details class="fleet-console-details" id="fl-deployments-box" style="margin-top:14px; display:none; box-shadow:none;">
+            <summary>
+              <span class="card-title" style="font-size:0.84rem;"><i class="fi fi-sr-time-past" aria-hidden="true"></i> Histórico de implantações <span class="badge b-pendente tabular" id="fl-deployments-badge">0</span></span>
+              <span class="small">Clique para expandir/recolher</span>
+            </summary>
+            <div class="fleet-console-body">
+              <div class="row" style="justify-content:space-between; margin-bottom:8px;">
+                <span class="small">Mostrando as 5 mais recentes (o banco retém automaticamente até 50).</span>
+                <button type="button" class="btn-sm" onclick="limparHistoricoDeploymentsFrota()"><i class="fi fi-sr-trash" aria-hidden="true"></i> Limpar histórico</button>
+              </div>
+              <div id="fl-deployments-list" class="report-list"></div>
+            </div>
+          </details>
+        </section>
+      </div>
+
+      <!-- Console ao vivo dos Laboratórios (recolhível e limpo) -->
+      <details class="fleet-console-details" id="fl-console-details">
+        <summary>
+          <span class="card-title"><i class="fi fi-sr-terminal" aria-hidden="true"></i> Console de atividade dos Laboratórios <span class="badge b-pendente tabular" id="fl-console-badge">0 eventos</span></span>
+          <span class="small">Clique para expandir/recolher</span>
+        </summary>
+        <div class="fleet-console-body">
+          <div class="row" style="justify-content:flex-end; margin-bottom:8px;">
+            <button type="button" class="btn-sm" onclick="carregarLogsFrota()"><i class="fi fi-sr-refresh" aria-hidden="true"></i> Recarregar</button>
+            <button type="button" class="btn-sm" onclick="limparConsoleFrota()">Limpar</button>
+          </div>
+          <div class="log-box log-box-dark" id="fl-console" role="log" aria-live="polite" style="height:190px;">Aguardando eventos dos laboratórios (check-in, varredura, wake, bancada)...</div>
+        </div>
+      </details>
+    </div><!-- /view-frota -->

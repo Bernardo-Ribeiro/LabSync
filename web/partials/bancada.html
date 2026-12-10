@@ -1,0 +1,95 @@
+    <!-- Tela Bancada (Instalação Remota na Bancada da TI) -->
+    <div id="view-bancada" style="display:none;">
+      <div class="alert alert-warn" id="wb-local-only-warn" role="alert" style="display:none; margin-bottom:14px;">
+        <i class="fi fi-sr-exclamation" aria-hidden="true"></i>
+        <span>O servidor está rodando apenas localmente (<code>127.0.0.1</code>). Para conectar um PC da bancada, reinicie o LabSync com <code>python3 app.py</code> (escuta na rede <code>0.0.0.0</code>).</span>
+      </div>
+
+      <div class="wb-manual-banner" id="wb-manual-banner" role="alert" style="display:none;">
+        <div class="wb-manual-banner-left">
+          <i class="fi fi-sr-exclamation" aria-hidden="true"></i>
+          <div>
+            <strong id="wb-manual-banner-title">Aguardando confirmação manual no PC da bancada</strong>
+            <div class="small" id="wb-manual-banner-sub" style="color:var(--amber);">Vá até o computador na bancada, conclua o instalador na tela e o LabSync continuará automaticamente.</div>
+          </div>
+        </div>
+      </div>
+
+      <section class="card" aria-labelledby="wb-connect-heading">
+        <div class="card-header" style="flex-wrap:wrap;">
+          <div>
+            <h2 class="card-title" id="wb-connect-heading"><i class="fi fi-sr-plug-connection" aria-hidden="true"></i> Conectar computador da bancada</h2>
+            <p class="small" style="margin:2px 0 0;">Pluge o PC no switch, conecte usando uma das opções abaixo e comande todas as instalações por aqui.</p>
+          </div>
+          <div class="row" style="gap:8px;">
+            <span class="badge b-pendente" id="wb-server-url-badge"><i class="fi fi-sr-globe" aria-hidden="true"></i> <span id="wb-server-url-text">Carregando...</span></span>
+            <button type="button" class="btn-sm" id="wb-btn-smb-auth" onclick="abrirModalSmbAuth({type:'workbench_only'})" style="display:none;"><i class="fi fi-sr-key" aria-hidden="true"></i> Autenticar TI no Samba</button>
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:0;">
+          <div class="wb-connect-box">
+            <div class="small" style="font-weight:600; color:var(--text); margin-bottom:6px;">Opção 1 — Comando rápido no PowerShell do PC da bancada</div>
+            <div class="row" style="gap:6px;">
+              <code class="wb-cmd-code" id="wb-oneliner">irm http://127.0.0.1:8765/bancada | iex</code>
+              <button type="button" class="btn-sm" onclick="copiarComandoBancada()"><i class="fi fi-sr-copy" aria-hidden="true"></i> Copiar</button>
+            </div>
+            <p class="small" style="margin:6px 0 0;">Abra o PowerShell no Windows, cole e aperte Enter (ele pede permissão de Administrador sozinho).</p>
+          </div>
+
+          <div class="wb-connect-box">
+            <div class="small" style="font-weight:600; color:var(--text); margin-bottom:6px;">Opção 2 — Atalho de 1 clique (<code>Conectar_LabSync.bat</code>)</div>
+            <div class="row" style="gap:8px;">
+              <button type="button" class="btn-sm" onclick="baixarLauncherBancada()"><i class="fi fi-sr-download" aria-hidden="true"></i> Baixar .bat</button>
+              <button type="button" class="btn-sm" onclick="salvarLauncherBancadaSmb()"><i class="fi fi-sr-disk" aria-hidden="true"></i> Salvar .bat no Samba</button>
+            </div>
+            <p class="small" style="margin:6px 0 0;">Salve uma vez na pasta <code>Scripts</code> do Samba (ou num pendrive) e dê duplo clique no PC da bancada.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="wb-sessions-heading">
+        <div class="card-header">
+          <h2 class="card-title" id="wb-sessions-heading"><i class="fi fi-sr-laptop" aria-hidden="true"></i> Computadores conectados na bancada</h2>
+          <button type="button" class="btn-sm" onclick="carregarBancada()"><i class="fi fi-sr-refresh" aria-hidden="true"></i> Atualizar</button>
+        </div>
+        <div id="wb-sessions-list"></div>
+      </section>
+
+      <section class="card" id="wb-job-card" aria-labelledby="wb-job-title" style="display:none; margin-bottom:0;">
+        <div class="card-header" style="flex-wrap:wrap;">
+          <div>
+            <h2 class="card-title"><i class="fi fi-sr-bolt" aria-hidden="true"></i> <span id="wb-job-title">Instalação em andamento</span></h2>
+            <div class="small" id="wb-job-meta" style="margin-top:2px;"></div>
+          </div>
+          <div class="row" style="gap:8px;">
+            <span class="badge" id="wb-job-status-badge">Em andamento</span>
+            <button type="button" class="btn-sm btn-danger" id="wb-btn-cancel-job" onclick="cancelarJobBancada()" style="display:none;"><i class="fi fi-sr-stop" aria-hidden="true"></i> Cancelar</button>
+          </div>
+        </div>
+
+        <div class="wb-job-progress-wrap">
+          <div class="progress-bar" style="width:100%; height:8px;"><div class="progress-fill" id="wb-job-progress-fill" style="width:0%"></div></div>
+          <div class="small tabular" id="wb-job-progress-text" style="margin-top:6px;">0 / 0 concluídos</div>
+        </div>
+
+        <div class="table-wrap" style="margin-top:12px;">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Software</th>
+                <th scope="col">Fase</th>
+                <th scope="col">Status</th>
+                <th scope="col">Detalhes</th>
+              </tr>
+            </thead>
+            <tbody id="wb-job-tbody"></tbody>
+          </table>
+        </div>
+
+        <details style="margin-top:12px;" open>
+          <summary class="small" style="cursor:pointer; color:var(--text-secondary);">Log ao vivo da bancada</summary>
+          <div class="log-box" id="wb-job-log" role="log" aria-live="polite" style="margin-top:8px; max-height:200px;"></div>
+        </details>
+      </section>
+    </div><!-- /view-bancada -->

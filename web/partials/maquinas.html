@@ -1,0 +1,57 @@
+    <!-- Tela Computadores -->
+    <div id="view-maquinas" style="display:none;">
+      <div class="stats" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));">
+        <div class="stat"><span class="label">Modelos cadastrados</span><span class="val" id="mq-st-modelos">0</span></div>
+        <button type="button" class="stat stat-filter" data-mq-filter="todos" onclick="toggleFiltroStatMaquina('todos')" title="Mostrar todos os softwares"><span class="label">Softwares no catálogo</span><span class="val" id="mq-st-sw">0</span></button>
+        <button type="button" class="stat stat-filter" data-mq-filter="instalados" onclick="toggleFiltroStatMaquina('instalados')" title="Filtrar softwares instalados"><span class="label">Instalações concluídas</span><span class="val" id="mq-st-ok">0</span></button>
+        <button type="button" class="stat stat-filter" data-mq-filter="erros" onclick="toggleFiltroStatMaquina('erros')" title="Filtrar softwares com erro"><span class="label">Com erro</span><span class="val" id="mq-st-err" style="color:var(--red);">0</span></button>
+        <button type="button" class="stat stat-filter" data-mq-filter="nao_instalados" onclick="toggleFiltroStatMaquina('nao_instalados')" title="Filtrar softwares não instalados"><span class="label">Não instalados</span><span class="val" id="mq-st-nao" style="color:var(--amber);">0</span></button>
+      </div>
+
+      <section class="card" id="mq-card" aria-labelledby="mq-matrix-heading">
+        <div class="card-header" style="flex-wrap:wrap;">
+          <div class="row">
+            <h2 class="card-title" id="mq-matrix-heading"><i class="fi fi-sr-computer" aria-hidden="true"></i> Matriz de Instalação por Modelo</h2>
+            <input type="search" id="mq-search" aria-label="Buscar software na matriz" placeholder="Buscar software..." oninput="renderMatrizMaquinas()" />
+            <select id="mq-filter-machine" aria-label="Filtrar por modelo de computador" onchange="renderMatrizMaquinas()">
+              <option value="todas">Todos os modelos</option>
+            </select>
+            <select id="mq-filter-status" aria-label="Filtrar por status de instalação" onchange="renderMatrizMaquinas()">
+              <option value="todos">Todos os status</option>
+              <option value="faltantes">Faltam instalar</option>
+              <option value="instalados">Instalados</option>
+              <option value="erros">Com erro</option>
+              <option value="nao_instalados">Não instalados</option>
+            </select>
+            <select id="mq-filter-cat" aria-label="Filtrar por categoria na matriz" onchange="renderMatrizMaquinas()">
+              <option value="todas">Todas as categorias</option>
+            </select>
+          </div>
+          <div class="row">
+            <input type="file" id="mq-report-input" accept=".json,.log,.txt" multiple style="display:none;" aria-label="Selecionar relatórios de instalação" />
+            <button type="button" onclick="document.getElementById('mq-report-input').click()" title="Importar relatório .json ou .log gerado na pasta de logs da máquina"><i class="fi fi-sr-upload" aria-hidden="true"></i> Importar relatório</button>
+            <input type="file" id="mq-sheet-input" accept=".ods,.xlsx,.csv,.tsv" style="display:none;" aria-label="Selecionar planilha de modelos" />
+            <button type="button" onclick="document.getElementById('mq-sheet-input').click()"><i class="fi fi-sr-file-spreadsheet" aria-hidden="true"></i> Importar planilha</button>
+            <button type="button" class="btn-primary" onclick="abrirModalNovaMaquina()"><i class="fi fi-sr-plus" aria-hidden="true"></i> Nova máquina</button>
+          </div>
+        </div>
+
+        <div class="dropzone-inline" id="mq-report-dropzone" title="Arraste ou clique para importar relatórios .json ou .log">
+          <div class="dropzone-inline-left">
+            <i class="fi fi-sr-upload" aria-hidden="true" style="font-size:1rem; color:var(--text);"></i>
+            <span><strong>Arraste o relatório (.json ou .log) do PC aqui</strong> ou clique para selecionar</span>
+          </div>
+          <span class="small">Identifica o modelo automaticamente e preenche instalados, erros e faltantes</span>
+        </div>
+
+        <div class="matrix-wrap">
+          <table class="matrix-table">
+            <thead id="mq-thead"></thead>
+            <tbody id="mq-tbody"></tbody>
+          </table>
+        </div>
+        <p class="small" style="margin:10px 0 0;">
+          Clique no <strong>nome de qualquer modelo</strong> na tabela para abrir o resumo detalhado de erros e faltantes, ou arraste um arquivo <code>.json</code> / <code>.log</code> gerado na pasta de logs do Windows para atualizar automaticamente.
+        </p>
+      </section>
+    </div><!-- /view-maquinas -->

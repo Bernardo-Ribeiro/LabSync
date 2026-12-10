@@ -1,4 +1,4 @@
-/* Frota (Hierarquia Multi-nível Campus/Andar/Sala + Visão Agrupada + Ordenação Server-Side + Drawer + Kit Windows) */
+/* Laboratórios (Hierarquia Multi-nível Campus/Andar/Sala + Visão Agrupada + Ordenação Server-Side + Drawer + Kit Windows) */
 
 let FLEET_LOCATIONS = [];
 let FLEET_SELECTED_LOC = "global";
@@ -237,7 +237,7 @@ function renderConsoleFrota() {
   }
   if (!el) return;
   if (!FLEET_LOGS_BUFFER.length) {
-    el.textContent = "Aguardando eventos da frota (check-in, varredura, wake, bancada)...";
+    el.textContent = "Aguardando eventos dos laboratórios (check-in, varredura, wake, bancada)...";
     return;
   }
   el.textContent = FLEET_LOGS_BUFFER.join("\n");
@@ -1277,7 +1277,7 @@ async function salvarPerfilFrota() {
 
 function abrirModalNovaMaquinaFrota() {
   _popularSelectLocais("fl-mc-loc", true);
-  document.getElementById("fl-mc-title").textContent = "Cadastrar máquina na frota";
+  document.getElementById("fl-mc-title").textContent = "Cadastrar máquina nos laboratórios";
   document.getElementById("fl-mc-id").value = "";
   document.getElementById("fl-mc-host").value = "";
   document.getElementById("fl-mc-loc").value = FLEET_SELECTED_LOC;
@@ -1332,7 +1332,7 @@ async function salvarMaquinaFrota() {
 }
 
 async function excluirMaquinaFrota(id, hostname) {
-  if (!confirm(`Remover "${hostname}" da frota?`)) return;
+  if (!confirm(`Remover "${hostname}" dos laboratórios?`)) return;
   const resp = await fleetFetch("/api/fleet/machines/delete", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

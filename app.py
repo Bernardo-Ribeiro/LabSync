@@ -59,12 +59,12 @@ def main() -> None:
         "--trust-proxy",
         action="store_true",
         default=None,
-        help="Ativa modo proxy reverso confiável (Apache em localhost: lê X-Forwarded-For/Proto e exige token na aba Frota)",
+        help="Ativa modo proxy reverso confiável (Apache em localhost: lê X-Forwarded-For/Proto e exige token na aba Laboratórios)",
     )
     parser.add_argument(
         "--set-password",
         action="store_true",
-        help="Define a senha do operador TI para a aba Frota (salva somente o hash PBKDF2 em data/fleet_admin.hash)",
+        help="Define a senha do operador TI para a aba Laboratórios (salva somente o hash PBKDF2 em data/fleet_admin.hash)",
     )
     parser.add_argument("--debug", action="store_true", help="Ativa logs detalhados no terminal")
     args = parser.parse_args()

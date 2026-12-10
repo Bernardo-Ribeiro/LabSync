@@ -1,0 +1,220 @@
+  <!-- Modal Gerar PS1 -->
+  <dialog id="modal-ps1">
+    <h3><i class="fi fi-sr-terminal"></i> Instalador Windows (1 clique .bat + .ps1)</h3>
+    <p class="small" style="margin:0 0 12px;">Gera o script <code>.ps1</code> apenas com os softwares selecionados e um executável <code>.bat</code> para dar <strong>duplo clique no Windows</strong> (ele já pede permissão de Administrador e libera o PowerShell automaticamente).</p>
+    <div class="row" style="margin-bottom:10px;">
+      <input type="text" id="ps1-perfil" value="lab_padrao" placeholder="Nome do perfil (ex: lab_informatica)" />
+      <button onclick="gerarPs1(false)"><i class="fi fi-sr-refresh"></i> Atualizar</button>
+      <button class="btn-primary" onclick="baixarPacoteInstalador()"><i class="fi fi-sr-download"></i> Baixar .bat + .ps1</button>
+      <button onclick="gerarPs1(true)"><i class="fi fi-sr-disk"></i> Salvar na pasta / Samba</button>
+    </div>
+    <div class="alert alert-ok" style="margin:0 0 10px;">
+      <i class="fi fi-sr-bolt"></i>
+      <span><strong>Uso no Windows:</strong> abra a pasta <code id="scripts-dir-hint">Scripts</code> no Samba (ou onde salvou os dois arquivos) e dê duplo clique em <code id="bat-name-hint">instalar_softwares_lab_padrao.bat</code>.</span>
+    </div>
+    <div class="alert" style="margin:0 0 10px; justify-content:space-between;">
+      <div style="min-width:0; flex:1;">
+        <div class="small" style="margin-bottom:3px;">Opcional — comando manual para PowerShell (Admin):</div>
+        <code id="ps1-cmd-text" style="word-break:break-all;"></code>
+      </div>
+      <button class="btn-sm" onclick="copiarComandoPs1()"><i class="fi fi-sr-copy"></i> Copiar</button>
+    </div>
+    <textarea class="code-preview" id="ps1-preview" readonly></textarea>
+    <div class="row" style="justify-content:flex-end; margin-top:12px;">
+      <button onclick="document.getElementById('modal-ps1').close()">Fechar</button>
+    </div>
+  </dialog>
+
+  <!-- Modal Novo / Editar Software -->
+  <dialog id="modal-novo">
+    <h3><i class="fi fi-sr-plus" id="novo-modal-icon"></i> <span id="novo-modal-title">Adicionar software ao catálogo</span></h3>
+    <p class="small" style="margin:0 0 12px;">Digite o nome e clique em <strong>Detectar fontes</strong> para preencher automaticamente Winget, comando silencioso oficial e nome no Registro. Em <strong>Args</strong>, deixe <code>AUTO</code> para o instalador Windows detectar a engine do <code>.exe</code> sozinho.</p>
+    <input type="hidden" id="novo-edit-id" value="" />
+    <div style="display:grid; gap:10px;">
+      <div class="row">
+        <input type="text" id="novo-nome" style="flex:1;" placeholder="Nome do software (ex: OBS Studio, Audacity, KiCad)" onkeydown="if(event.key==='Enter'){event.preventDefault(); detectarFontesNovo();}" />
+        <button type="button" id="btn-detectar-novo" onclick="detectarFontesNovo()"><i class="fi fi-sr-search"></i> Detectar fontes</button>
+      </div>
+      <div id="discover-box" style="display:none; border:1px solid var(--border); border-radius:6px; padding:10px; background:var(--surface-subtle);">
+        <div class="small" id="discover-status" style="margin-bottom:6px;"></div>
+        <div id="discover-list" style="display:grid; gap:6px; max-height:170px; overflow-y:auto;"></div>
+      </div>
+      <input type="text" id="novo-winget" placeholder="Winget ID (detectado automaticamente ou opcional)" />
+      <input type="text" id="novo-url" placeholder="URL / Repositório GitHub (detectado automaticamente ou opcional)" />
+      <div class="row">
+        <select id="novo-fase" style="flex:1;">
+          <option value="silencioso">Fase 2 — Instalação silenciosa</option>
+          <option value="manual">Fase 3 — Instalador manual</option>
+          <option value="portatil">Fase 1 — Portátil</option>
+        </select>
+        <input type="text" id="novo-padrao" style="flex:1;" placeholder="Padrão arquivo (ex: *Setup*.exe)" />
+        <input type="text" id="novo-args" style="flex:1;" placeholder="AUTO (ou ex: /allusers /S)" />
+      </div>
+      <details id="novo-det-avancado">
+        <summary class="small" style="cursor:pointer; color:var(--text-secondary);">Detecção de instalação e atalho (opcional)</summary>
+        <div style="display:grid; gap:8px; margin-top:8px;">
+          <input type="text" id="novo-check-reg" placeholder="Nome/Regex no Registro do Windows (preenchido pelo Winget)" />
+          <input type="text" id="novo-check-path" placeholder="Caminho do executável (ex: C:\Program Files\App\app.exe; separar com ;)" />
+          <input type="text" id="novo-shortcut-path" placeholder="Executável do atalho na Área de Trabalho (opcional, se diferente acima)" />
+          <label class="small" style="display:inline-flex; align-items:center; gap:6px; color:var(--text);">
+            <input type="checkbox" id="novo-create-shortcut" checked /> Criar atalho na Área de Trabalho Pública (Fase 4)
+          </label>
+        </div>
+      </details>
+      <input type="text" id="novo-nota" placeholder="Observação" />
+    </div>
+    <div class="row" style="justify-content:space-between; margin-top:14px;">
+      <button type="button" id="btn-excluir-novo" onclick="excluirSoftwareEditado()" style="display:none; color:var(--red); border-color:var(--red-border);"><i class="fi fi-sr-trash"></i> Excluir</button>
+      <div class="row" style="margin-left:auto;">
+        <button onclick="document.getElementById('modal-novo').close()">Cancelar</button>
+        <button class="btn-primary" id="btn-salvar-novo" onclick="salvarNovoSoftware()"><i class="fi fi-sr-check"></i> Salvar</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Modal Autenticação SMB / TI -->
+  <dialog id="modal-smb-auth">
+    <h3><i class="fi fi-sr-lock"></i> Autenticação da TI no Samba</h3>
+    <p class="small" style="margin:0 0 12px;">Informe as credenciais da TI para acessar e gravar em <code id="smb-auth-target"></code>. Os dados ficam <strong>apenas na memória RAM</strong> desta sessão e não são salvos no computador.</p>
+    <form id="form-smb-auth" autocomplete="off" onsubmit="event.preventDefault(); enviarAuthSmb();">
+      <div style="display:grid; gap:10px;">
+        <input type="text" id="smb-user" autocomplete="off" spellcheck="false" placeholder="Usuário da TI" required />
+        <input type="password" id="smb-pass" autocomplete="new-password" placeholder="Senha da TI" required />
+      </div>
+      <div class="alert alert-warn" id="smb-auth-err" style="display:none; margin-top:10px;"></div>
+      <div class="row" style="justify-content:flex-end; margin-top:14px;">
+        <button type="button" onclick="fecharModalSmbAuth()">Cancelar</button>
+        <button type="submit" class="btn-primary" id="btn-smb-submit"><i class="fi fi-sr-unlock"></i> Conectar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal Inserir Link de Download -->
+  <dialog id="modal-link">
+    <h3><i class="fi fi-sr-link-alt"></i> Link de download — <span id="link-sw-nome"></span></h3>
+    <p class="small" style="margin:0 0 12px;">Cole o link direto do executável (<code>.exe</code>, <code>.msi</code>, <code>.zip</code>, <code>.jar</code>) ou a página oficial de download. O link será salvo no catálogo para futuros downloads.</p>
+    <form onsubmit="event.preventDefault(); salvarLinkSoftware(true);">
+      <input type="hidden" id="link-sw-id" />
+      <input type="text" id="link-sw-url" style="width:100%;" placeholder="https://exemplo.com/instalador.exe" required />
+      <div class="small" id="link-sw-open-wrap" style="margin-top:8px; display:none;">
+        <a id="link-sw-open" href="#" target="_blank" rel="noopener">Abrir link atual no navegador</a>
+      </div>
+      <div class="alert alert-warn" id="link-sw-err" style="display:none; margin-top:10px;"></div>
+      <div class="row" style="justify-content:flex-end; margin-top:14px;">
+        <button type="button" onclick="document.getElementById('modal-link').close()">Cancelar</button>
+        <button type="button" id="btn-link-save" onclick="salvarLinkSoftware(false)"><i class="fi fi-sr-disk"></i> Salvar link</button>
+        <button type="submit" class="btn-primary" id="btn-link-dl"><i class="fi fi-sr-download"></i> Salvar e baixar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal Nova Máquina -->
+  <dialog id="modal-add-machine">
+    <h3><i class="fi fi-sr-computer"></i> Adicionar modelo de computador</h3>
+    <p class="small" style="margin:0 0 12px;">Cadastre um modelo de máquina ou laboratório para acompanhar quais softwares já foram instalados nele.</p>
+    <form onsubmit="event.preventDefault(); salvarNovaMaquina();">
+      <div style="display:grid; gap:10px;">
+        <input type="text" id="mq-novo-nome" placeholder="Modelo do computador (ex: DELL OptiPlex 7090)" required />
+        <input type="text" id="mq-novo-desc" placeholder="Descrição / Laboratório (opcional)" />
+      </div>
+      <div class="row" style="justify-content:flex-end; margin-top:14px;">
+        <button type="button" onclick="document.getElementById('modal-add-machine').close()">Cancelar</button>
+        <button type="submit" class="btn-primary" id="btn-mq-add"><i class="fi fi-sr-check"></i> Adicionar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal Detalhes / Erro da Célula -->
+  <dialog id="modal-cell-status">
+    <h3><i class="fi fi-sr-info"></i> Status de instalação</h3>
+    <p class="small" style="margin:0 0 12px;"><strong id="cell-sw-nome"></strong> em <code id="cell-mq-nome"></code></p>
+    <form onsubmit="event.preventDefault(); salvarStatusCelula();">
+      <input type="hidden" id="cell-mq-id" />
+      <input type="hidden" id="cell-sw-id" />
+      <div style="display:grid; gap:10px;">
+        <select id="cell-status">
+          <option value="instalado">Instalado</option>
+          <option value="nao_instalado">Não instalado (instalador ausente)</option>
+          <option value="erro">Erro na instalação</option>
+          <option value="pendente">Pendente (limpar status)</option>
+        </select>
+        <input type="text" id="cell-motivo" placeholder="Motivo do erro ou observação (opcional)" />
+        <div class="small" id="cell-meta"></div>
+      </div>
+      <div class="row" style="justify-content:flex-end; margin-top:14px;">
+        <button type="button" onclick="document.getElementById('modal-cell-status').close()">Cancelar</button>
+        <button type="submit" class="btn-primary"><i class="fi fi-sr-check"></i> Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal Resumo de Importação / Modelo de PC -->
+  <dialog id="modal-import-report" style="max-width:680px;">
+    <h3><i class="fi fi-sr-document-signed"></i> <span id="rep-title">Relatório importado</span></h3>
+    <div class="small" id="rep-meta" style="margin-bottom:12px;"></div>
+    <div class="stats" style="grid-template-columns: repeat(3, 1fr); margin-bottom:12px;">
+      <div class="stat"><div class="label">Instalados</div><div class="val" id="rep-st-ok" style="color:var(--green);">0</div></div>
+      <div class="stat"><div class="label">Erros</div><div class="val" id="rep-st-err" style="color:var(--red);">0</div></div>
+      <div class="stat"><div class="label" id="rep-lbl-nao">Não instalados</div><div class="val" id="rep-st-nao" style="color:var(--amber);">0</div></div>
+    </div>
+
+    <div class="report-section" id="rep-sec-err" style="display:none;">
+      <div class="report-section-title" style="color:var(--red);"><i class="fi fi-sr-exclamation"></i> Erros na instalação (<span id="rep-err-count">0</span>)</div>
+      <div class="report-list" id="rep-list-err"></div>
+    </div>
+
+    <div class="report-section" id="rep-sec-nao" style="display:none;">
+      <div class="report-section-title" style="color:var(--amber);"><i class="fi fi-sr-ban"></i> <span id="rep-nao-title">Não instalados</span> (<span id="rep-nao-count">0</span>)</div>
+      <div class="report-list" id="rep-list-nao"></div>
+    </div>
+
+    <details class="report-section" id="rep-sec-ok" style="display:none;">
+      <summary class="report-section-title" style="cursor:pointer; color:var(--green);"><i class="fi fi-sr-check"></i> Ver softwares instalados (<span id="rep-ok-count">0</span>)</summary>
+      <div class="report-list" id="rep-list-ok" style="margin-top:6px;"></div>
+    </details>
+
+    <div class="row" style="justify-content:space-between; margin-top:16px;">
+      <div class="row">
+        <button type="button" id="btn-rep-filter" onclick="filtrarMaquinaImportada()"><i class="fi fi-sr-filter"></i> Ver só esta máquina</button>
+        <button type="button" id="btn-rep-ps1" onclick="gerarPs1DaImportada()"><i class="fi fi-sr-terminal"></i> Gerar .bat/.ps1 dos faltantes</button>
+      </div>
+      <button type="button" class="btn-primary" onclick="document.getElementById('modal-import-report').close()">Fechar</button>
+    </div>
+  </dialog>
+
+  <!-- Modal Escolher Softwares para Instalar na Bancada -->
+  <dialog id="modal-wb-install" style="max-width:700px;">
+    <h3><i class="fi fi-sr-laptop"></i> Instalar na bancada — <span id="wb-inst-pc-name"></span></h3>
+    <p class="small" id="wb-inst-pc-meta" style="margin:0 0 12px;"></p>
+
+    <div class="row" style="margin-bottom:10px; flex-wrap:wrap;">
+      <input type="text" id="wb-inst-search" style="flex:1; min-width:180px;" placeholder="Buscar software..." oninput="renderListaModalBancada()" />
+      <select id="wb-inst-filter" onchange="renderListaModalBancada()">
+        <option value="faltantes">Apenas faltantes neste PC</option>
+        <option value="todos">Todos do catálogo</option>
+        <option value="silenciosos">Apenas silenciosos e portáteis</option>
+        <option value="manuais">Apenas manuais (confirmar na tela)</option>
+      </select>
+      <button type="button" class="btn-sm" onclick="selecionarVisiveisModalBancada(true)">Marcar visíveis</button>
+      <button type="button" class="btn-sm" onclick="selecionarVisiveisModalBancada(false)">Limpar</button>
+    </div>
+
+    <div class="wb-sw-picker" id="wb-inst-list"></div>
+
+    <div class="row" style="margin-top:12px; gap:16px; flex-wrap:wrap;">
+      <label class="small" style="display:inline-flex; align-items:center; gap:6px; color:var(--text);">
+        <input type="checkbox" id="wb-inst-skip-manual" /> Pular instaladores manuais (Fase 3)
+      </label>
+      <label class="small" style="display:inline-flex; align-items:center; gap:6px; color:var(--text);">
+        <input type="checkbox" id="wb-inst-force" /> Forçar reinstalação mesmo se já instalado
+      </label>
+    </div>
+
+    <div class="row" style="justify-content:space-between; margin-top:14px;">
+      <span class="small" id="wb-inst-count">0 selecionados</span>
+      <div class="row">
+        <button type="button" onclick="document.getElementById('modal-wb-install').close()">Cancelar</button>
+        <button type="button" class="btn-primary" id="wb-btn-start-install" onclick="confirmarInstalacaoBancada()"><i class="fi fi-sr-play"></i> Iniciar instalação no PC</button>
+      </div>
+    </div>
+  </dialog>

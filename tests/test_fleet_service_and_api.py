@@ -619,6 +619,27 @@ class TestFleetServiceAndAPI(unittest.TestCase):
                     self.assertEqual(upd_res["count"], 1)
                 self.assertEqual(len(sent_updates), 1)
                 self.assertEqual(json.loads(sent_updates[0][1].decode())["action"], "update_agent")
+
+                # 9. Rotas SPA por menu (/downloads, /computadores, /laboratorios, /frota e /bancada com Accept: text/html) + partials resolvidos
+                for spa_path in ("/downloads", "/computadores", "/laboratorios", "/frota"):
+                    with urlopen(f"{base}{spa_path}") as r:
+                        self.assertIn("text/html", r.headers.get("Content-Type", ""))
+                        html_body = r.read()
+                        self.assertNotIn(b"@include", html_body)
+                        for expected_id in (b'id="view-downloads"', b'id="view-maquinas"', b'id="view-bancada"', b'id="view-frota"', b'id="modal-ps1"', b'id="modal-fleet-auth"'):
+                            self.assertIn(expected_id, html_body)
+
+                req_bancada_html = Request(f"{base}/bancada", headers={"Accept": "text/html,application/xhtml+xml"})
+                with urlopen(req_bancada_html) as r:
+                    self.assertIn("text/html", r.headers.get("Content-Type", ""))
+                    self.assertIn(b'id="tab-bancada"', r.read())
+
+                # 10. GET /manual serve o manual interativo atualizado
+                with urlopen(f"{base}/manual") as r:
+                    self.assertIn("text/html", r.headers.get("Content-Type", ""))
+                    manual_body = r.read()
+                    self.assertIn(b"Manual Interativo do LabSync", manual_body)
+                    self.assertIn(b"/laboratorios", manual_body)
             finally:
                 server.shutdown()
                 server.server_close()

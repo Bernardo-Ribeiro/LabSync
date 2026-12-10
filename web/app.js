@@ -517,7 +517,7 @@ async function atualizarTudo() {
     if (btnRefresh) btnRefresh.disabled = true;
     try {
       await carregarFrota(false);
-      toast("Lista de máquinas da frota atualizada.");
+      toast("Lista de máquinas dos laboratórios atualizada.");
     } finally {
       if (btnRefresh) btnRefresh.disabled = false;
     }
@@ -1081,37 +1081,82 @@ async function salvarLinkSoftware(baixarAgora) {
 // =========================================================================
 // Tela Computadores (Matriz de Modelos x Softwares)
 // =========================================================================
-function trocarTela(tela) {
-  TELA_ATUAL = tela;
-  document.getElementById("view-downloads").style.display = tela === "downloads" ? "block" : "none";
-  document.getElementById("view-maquinas").style.display = tela === "maquinas" ? "block" : "none";
-  document.getElementById("view-bancada").style.display = tela === "bancada" ? "block" : "none";
+const TELA_TO_PATH = {
+  downloads: "/downloads",
+  maquinas: "/computadores",
+  bancada: "/bancada",
+  frota: "/laboratorios",
+};
+
+const PATH_TO_TELA = {
+  "/": "downloads",
+  "/index.html": "downloads",
+  "/downloads": "downloads",
+  "/computadores": "maquinas",
+  "/bancada": "bancada",
+  "/laboratorios": "frota",
+  "/frota": "frota",
+};
+
+function _telaFromPathname(pathname) {
+  const clean = (pathname || "/").replace(/\/+$/, "") || "/";
+  return PATH_TO_TELA[clean] || "downloads";
+}
+
+function trocarTela(tela, opts = {}) {
+  const destinoTela = TELA_TO_PATH[tela] ? tela : "downloads";
+  TELA_ATUAL = destinoTela;
+  if (!opts.skipHistory && window.history && typeof window.history.pushState === "function") {
+    const targetPath = TELA_TO_PATH[destinoTela];
+    if (window.location.pathname !== targetPath) {
+      if (opts.replaceHistory) {
+        window.history.replaceState({ tela: destinoTela }, "", targetPath);
+      } else {
+        window.history.pushState({ tela: destinoTela }, "", targetPath);
+      }
+    }
+  }
+  document.getElementById("view-downloads").style.display = destinoTela === "downloads" ? "block" : "none";
+  document.getElementById("view-maquinas").style.display = destinoTela === "maquinas" ? "block" : "none";
+  document.getElementById("view-bancada").style.display = destinoTela === "bancada" ? "block" : "none";
   const vf = document.getElementById("view-frota");
-  if (vf) vf.style.display = tela === "frota" ? "block" : "none";
-  document.getElementById("tab-downloads").classList.toggle("active", tela === "downloads");
-  document.getElementById("tab-maquinas").classList.toggle("active", tela === "maquinas");
-  document.getElementById("tab-bancada").classList.toggle("active", tela === "bancada");
-  const tf = document.getElementById("tab-frota");
-  if (tf) tf.classList.toggle("active", tela === "frota");
+  if (vf) vf.style.display = destinoTela === "frota" ? "block" : "none";
+  const tabMap = [
+    ["tab-downloads", destinoTela === "downloads"],
+    ["tab-maquinas", destinoTela === "maquinas"],
+    ["tab-bancada", destinoTela === "bancada"],
+    ["tab-frota", destinoTela === "frota"],
+  ];
+  for (const [id, active] of tabMap) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    el.classList.toggle("active", active);
+    if (active) el.setAttribute("aria-current", "page");
+    else el.removeAttribute("aria-current");
+  }
   const btnRefresh = document.getElementById("btn-refresh");
   if (btnRefresh) {
-    btnRefresh.title = tela === "frota"
-      ? "Atualizar máquinas da frota"
+    btnRefresh.title = destinoTela === "frota"
+      ? "Atualizar máquinas dos laboratórios"
       : "Atualizar catálogo e verificar pasta";
   }
   const btnNovoSw = document.getElementById("btn-novo-sw");
   const btnGerarPs1 = document.getElementById("btn-gerar-ps1");
-  const esconderAcoesCatalogo = tela === "frota";
+  const esconderAcoesCatalogo = destinoTela === "frota";
   if (btnNovoSw) btnNovoSw.style.display = esconderAcoesCatalogo ? "none" : "";
   if (btnGerarPs1) btnGerarPs1.style.display = esconderAcoesCatalogo ? "none" : "";
-  if (tela === "maquinas") {
+  if (destinoTela === "maquinas") {
     carregarMaquinas();
-  } else if (tela === "bancada") {
+  } else if (destinoTela === "bancada") {
     carregarBancada();
-  } else if (tela === "frota" && typeof carregarFrota === "function") {
+  } else if (destinoTela === "frota" && typeof carregarFrota === "function") {
     carregarFrota(true);
   }
 }
+
+window.addEventListener("popstate", () => {
+  trocarTela(_telaFromPathname(window.location.pathname), { skipHistory: true });
+});
 
 async function carregarMaquinas() {
   try {
@@ -2103,3 +2148,6 @@ async function cancelarJobBancada() {
 }
 
 carregarEstadoInicial();
+window.addEventListener("DOMContentLoaded", () => {
+  trocarTela(_telaFromPathname(window.location.pathname), { replaceHistory: true });
+});

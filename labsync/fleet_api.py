@@ -121,7 +121,7 @@ def _require_admin(handler: Any, require_csrf: bool = False) -> bool:
             {
                 "ok": False,
                 "auth_required": True,
-                "error": "Autenticação de operador TI necessária para gerenciar a frota pela rede.",
+                "error": "Autenticação de operador TI necessária para gerenciar os laboratórios pela rede.",
             },
             HTTPStatus.UNAUTHORIZED,
         )
@@ -669,7 +669,7 @@ def handle_fleet_post(handler: Any, parsed: ParseResult) -> bool:
             loc = db.get_location(location_id)
             loc_name = loc["name"] if loc else location_id
             db.record_audit("operador", "move_machines", "location", location_id, f"movidas={moved}", src_ip)
-            STATE.fleet_log(f"[Frota] {moved} máquina(s) movida(s) para '{loc_name}'.")
+            STATE.fleet_log(f"[Laboratórios] {moved} máquina(s) movida(s) para '{loc_name}'.")
             STATE.emit("fleet_update", {"event": "move_machines", "location_id": location_id})
             handler._send_json({"ok": True, "moved": moved, "location_id": location_id})
         except ValueError as exc:

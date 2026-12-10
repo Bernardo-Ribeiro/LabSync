@@ -11,6 +11,10 @@
   --text-muted: #71717a;
   --accent: #09090b;
   --accent-hover: #27272a;
+  --brand-red: #c81e1e;
+  --brand-red-hover: #a61818;
+  --brand-red-soft: #fef2f2;
+  --brand-red-border: #fecaca;
   --green: #15803d;
   --green-bg: #f0fdf4;
   --green-border: #bbf7d0;
@@ -38,6 +42,7 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
   background: var(--canvas);
   color: var(--text);
+  border-block-start: 3px solid var(--brand-red);
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
 }
@@ -84,10 +89,28 @@ h1 {
   flex-shrink: 0;
 }
 
+.skip-link {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-start: 8px;
+  z-index: 1000;
+  padding: 8px 14px;
+  background: var(--text);
+  color: var(--surface);
+  border-radius: var(--radius-sm);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+.skip-link:focus {
+  transform: translateY(0);
+}
+
 .subtitle {
   color: var(--text-muted);
   font-size: 0.875rem;
-  margin-top: 4px;
+  margin: 4px 0 0;
 }
 
 .stats {
@@ -117,6 +140,7 @@ h1 {
   gap: 6px;
 }
 .stat .val {
+  display: block;
   font-size: 1.5rem;
   font-weight: 600;
   letter-spacing: -0.025em;
@@ -140,8 +164,8 @@ h1 {
 .stat-filter:active { transform: scale(0.98); }
 .stat-filter.active {
   background: var(--surface);
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent), var(--shadow-card);
+  border-color: var(--brand-red);
+  box-shadow: 0 0 0 1px var(--brand-red), var(--shadow-card);
 }
 .stat-filter.active .label { color: var(--text); }
 @media (hover: hover) and (pointer: fine) {
@@ -178,6 +202,7 @@ h1 {
 }
 
 .card-title {
+  margin: 0;
   font-size: 0.875rem;
   font-weight: 600;
   color: var(--text);
@@ -194,6 +219,7 @@ h1 {
 }
 
 input[type="text"],
+input[type="search"],
 input[type="password"],
 select {
   background: var(--bg);
@@ -208,6 +234,7 @@ select {
 }
 
 input[type="text"]:focus,
+input[type="search"]:focus,
 input[type="password"]:focus,
 input[type="number"]:focus,
 select:focus {
@@ -217,11 +244,12 @@ select:focus {
 }
 
 input[type="checkbox"] {
-  accent-color: var(--accent);
+  accent-color: var(--brand-red);
   cursor: pointer;
 }
 
-button {
+button,
+a.btn-link {
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 0 12px;
@@ -233,11 +261,16 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  text-decoration: none;
   gap: 7px;
   background: var(--bg);
   color: var(--text);
   transition: transform 150ms var(--ease-out), background-color 150ms ease, border-color 150ms ease;
   white-space: nowrap;
+}
+
+a.btn-link:hover {
+  background: var(--surface-alt, #f4f4f5);
 }
 
 button:active:not(:disabled) {
@@ -255,25 +288,25 @@ button:disabled {
     border-color: var(--border-strong);
   }
   .btn-primary:hover:not(:disabled) {
-    background: var(--accent-hover);
-    border-color: var(--accent-hover);
+    background: var(--brand-red-hover);
+    border-color: var(--brand-red-hover);
   }
   .btn-danger:hover:not(:disabled) {
-    background: #991b1b;
-    border-color: #991b1b;
+    background: #fee2e2;
+    border-color: #fca5a5;
   }
 }
 
 .btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--brand-red);
+  border-color: var(--brand-red);
   color: #ffffff;
 }
 
 .btn-danger {
-  background: var(--red);
-  border-color: var(--red);
-  color: #ffffff;
+  background: var(--red-bg);
+  border-color: var(--red-border);
+  color: var(--red);
 }
 
 .btn-sm {
@@ -681,6 +714,9 @@ a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; 
 .nav-tab.active {
   background: var(--accent);
   color: #ffffff;
+}
+.nav-tab.active .fi {
+  color: #f87171;
 }
 @media (hover: hover) and (pointer: fine) {
   .nav-tab:hover:not(.active) {
@@ -1184,9 +1220,9 @@ a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; 
   font-size: 0.76rem;
 }
 .fleet-bulk-bar button.bulk-accent {
-  background: #ffffff;
-  color: #09090b;
-  border-color: #ffffff;
+  background: var(--brand-red);
+  color: #ffffff;
+  border-color: var(--brand-red);
 }
 @media (hover: hover) and (pointer: fine) {
   .fleet-bulk-bar button:hover:not(:disabled) {
@@ -1194,7 +1230,8 @@ a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; 
     border-color: rgba(255, 255, 255, 0.3);
   }
   .fleet-bulk-bar button.bulk-accent:hover:not(:disabled) {
-    background: #f4f4f5;
+    background: var(--brand-red-hover);
+    border-color: var(--brand-red-hover);
   }
 }
 
