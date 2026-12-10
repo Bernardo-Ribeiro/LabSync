@@ -351,6 +351,7 @@
           <div class="card-header" style="flex-wrap:wrap; margin-bottom:12px; padding-bottom:12px; border-bottom:1px solid var(--border);">
             <nav class="fleet-breadcrumb" id="fl-breadcrumb" aria-label="Hierarquia de local"></nav>
             <div class="row" style="gap:6px;">
+              <button type="button" class="btn-sm" id="fl-btn-probe" onclick="verificarOnlineFrota()" title="Testar conexão TCP com o agente para saber quais máquinas estão ligadas"><i class="fi fi-sr-refresh"></i> Verificar online</button>
               <button type="button" class="btn-sm" onclick="varrerFrota()" title="Varrer softwares instalados nas máquinas selecionadas ou neste escopo"><i class="fi fi-sr-search"></i> Varrer</button>
               <button type="button" class="btn-sm btn-primary" onclick="dispararImplantacaoFrota()"><i class="fi fi-sr-bolt"></i> Instalar faltantes</button>
               <button type="button" class="btn-sm" onclick="abrirModalKitServico()" title="Baixar instalador do Serviço Windows"><i class="fi fi-sr-shield-check"></i> Serviço Windows</button>
@@ -359,6 +360,7 @@
                 <div class="menu-dropdown-panel">
                   <button type="button" class="menu-dropdown-item" onclick="fecharMenuFrota(); abrirModalNovaMaquinaFrota()"><i class="fi fi-sr-plus"></i> Nova máquina manual</button>
                   <button type="button" class="menu-dropdown-item" onclick="fecharMenuFrota(); abrirModalImportarOcs()"><i class="fi fi-sr-upload"></i> Importar CSV do OCS</button>
+                  <button type="button" class="menu-dropdown-item" onclick="fecharMenuFrota(); atualizarAgenteFrota()"><i class="fi fi-sr-download"></i> Atualizar agente nas máquinas</button>
                   <div class="menu-dropdown-sep"></div>
                   <div style="padding:6px 10px; display:flex; align-items:center; justify-content:space-between; gap:8px;">
                     <span class="small">Concorrência wake</span>
@@ -402,7 +404,9 @@
           <div class="fleet-bulk-bar" id="fl-bulk-bar" style="display:none;">
             <span id="fl-bulk-count" class="tabular">0 selecionada(s)</span>
             <div class="row" style="gap:6px;">
+              <button type="button" onclick="verificarOnlineFrota()"><i class="fi fi-sr-refresh"></i> Verificar online</button>
               <button type="button" onclick="varrerFrota()"><i class="fi fi-sr-search"></i> Varrer</button>
+              <button type="button" onclick="atualizarAgenteFrota()"><i class="fi fi-sr-download"></i> Atualizar agente</button>
               <button type="button" onclick="abrirModalMoverMaquinas()"><i class="fi fi-sr-sitemap"></i> Mover para sala</button>
               <button type="button" class="bulk-accent" onclick="dispararImplantacaoFrota()"><i class="fi fi-sr-bolt"></i> Instalar faltantes</button>
               <button type="button" onclick="limparSelecaoFrota()" title="Limpar seleção"><i class="fi fi-sr-cross-small"></i></button>

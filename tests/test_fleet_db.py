@@ -231,6 +231,43 @@ class TestFleetDB(unittest.TestCase):
         self.assertEqual(removed, MAX_DEPLOYMENT_HISTORY)
         self.assertEqual(self.db.list_deployments(limit=10), [])
 
+    def test_expire_stale_machines_and_reachability_update(self) -> None:
+        from labsync.fleet_db import _past_str
+
+        m_stale = self.db.upsert_machine({"hostname": "PC-STALE", "ip_address": "10.0.0.11", "status": "sleeping"})
+        m_fresh = self.db.upsert_machine({"hostname": "PC-FRESH", "ip_address": "10.0.0.12", "status": "sleeping"})
+        m_manual = self.db.upsert_machine({"hostname": "PC-MANUAL", "ip_address": "10.0.0.13", "status": "online"})
+
+        # Simula last_seen_at antigo para PC-STALE e recente para PC-FRESH; PC-MANUAL fica sem last_seen_at
+        self.db._conn.execute(
+            "UPDATE fleet_machines SET last_seen_at = ? WHERE id = ?",
+            (_past_str(3600), m_stale["id"]),
+        )
+        self.db._conn.execute(
+            "UPDATE fleet_machines SET last_seen_at = ? WHERE id = ?",
+            (_past_str(30), m_fresh["id"]),
+        )
+        self.db._conn.commit()
+
+        res = self.db.query_machines()
+        by_host = {x["hostname"]: x for x in res["items"]}
+        self.assertEqual(by_host["PC-STALE"]["status"], "offline")
+        self.assertEqual(by_host["PC-FRESH"]["status"], "sleeping")
+        self.assertEqual(by_host["PC-MANUAL"]["status"], "online")
+
+        # Sonda positiva tira máquina de offline para sleeping e atualiza last_seen_at
+        revived = self.db.update_machine_reachability(m_stale["id"], True)
+        self.assertIsNotNone(revived)
+        self.assertEqual(revived["status"], "sleeping")
+        self.assertNotEqual(revived["last_seen_at"], _past_str(3600))
+
+        # Sonda negativa marca offline preservando last_seen_at anterior
+        prev_seen = revived["last_seen_at"]
+        down = self.db.update_machine_reachability(m_stale["id"], False)
+        self.assertIsNotNone(down)
+        self.assertEqual(down["status"], "offline")
+        self.assertEqual(down["last_seen_at"], prev_seen)
+
 
 if __name__ == "__main__":
     unittest.main()

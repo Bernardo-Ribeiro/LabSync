@@ -17,10 +17,13 @@ from .config import APP_CONFIG
 from .fleet_security import (
     DEFAULT_AGENT_PORT,
     is_loopback_ip,
+    sign_payload,
     validate_agent_port,
     verify_payload,
 )
 from .fleet_windows_service import (
+    AGENT_SCRIPT_HMAC_CONTEXT,
+    calcular_hash_agente,
     gerar_agente_servico_ps1,
     gerar_desinstalador_servico_bat,
     gerar_instalador_servico_bat,
@@ -244,6 +247,25 @@ def handle_fleet_get(handler: Any, parsed: ParseResult) -> bool:
         )
         return True
 
+    if path == "/api/fleet/agent/script":
+        server_url = handler._server_base_url()
+        ok_p, port_v = validate_agent_port(_first_q(qs, "port", str(DEFAULT_AGENT_PORT)))
+        agent_port = int(port_v) if ok_p else DEFAULT_AGENT_PORT
+        with STATE.lock:
+            catalogo = list(STATE.catalogo)
+        try:
+            ps1 = gerar_agente_servico_ps1(server_url, catalogo, agent_port=agent_port)
+        except ValueError as exc:
+            handler._send_json({"ok": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return True
+        sig_headers = sign_payload(
+            STATE.fleet_secret,
+            ps1.encode("utf-8"),
+            context=AGENT_SCRIPT_HMAC_CONTEXT,
+        )
+        handler._send_text(ps1, content_type="text/plain; charset=utf-8", extra_headers=sig_headers)
+        return True
+
     if not _require_admin(handler, require_csrf=False):
         return True
 
@@ -333,6 +355,28 @@ def handle_fleet_get(handler: Any, parsed: ParseResult) -> bool:
     return False
 
 
+def _resolve_target_machines(db: Any, data: dict[str, Any]) -> list[dict[str, Any]]:
+    """Resolve máquinas alvo a partir de machine_id, machine_ids ou scope_type/scope_id."""
+    single_id = str(data.get("machine_id") or "").strip()
+    machine_ids = data.get("machine_ids") if isinstance(data.get("machine_ids"), list) else []
+    scope_type = str(data.get("scope_type") or "").strip().lower()
+    scope_id = str(data.get("scope_id") or "").strip()
+
+    if single_id:
+        m = db.get_machine(single_id)
+        return [m] if m else []
+    if machine_ids:
+        targets: list[dict[str, Any]] = []
+        for mid in machine_ids:
+            m = db.get_machine(str(mid).strip())
+            if m:
+                targets.append(m)
+        return targets
+    if scope_type in ("room", "category", "global"):
+        return db.list_machines_for_scope(scope_type, scope_id)
+    return []
+
+
 def handle_fleet_post(handler: Any, parsed: ParseResult) -> bool:
     """Processa rotas POST /api/fleet/*. Retorna True se a rota foi tratada."""
     path = parsed.path
@@ -378,8 +422,23 @@ def handle_fleet_post(handler: Any, parsed: ParseResult) -> bool:
             handler._send_json({"ok": False, "error": "Payload JSON deve ser um objeto."}, HTTPStatus.BAD_REQUEST)
             return True
 
+        agent_hash = str(data.get("agent_hash") or "").strip().lower()
+        needs_agent_update = False
+        if agent_hash:
+            try:
+                ok_p, port_v = validate_agent_port(data.get("agent_port") or DEFAULT_AGENT_PORT)
+                ag_port = int(port_v) if ok_p else DEFAULT_AGENT_PORT
+                with STATE.lock:
+                    catalogo_cur = list(STATE.catalogo)
+                expected_ps1 = gerar_agente_servico_ps1(handler._server_base_url(), catalogo_cur, agent_port=ag_port)
+                needs_agent_update = calcular_hash_agente(expected_ps1) != agent_hash
+            except ValueError:
+                needs_agent_update = False
+
         if path == "/api/fleet/agent/checkin":
             res = db.process_agent_checkin(data, source_ip=src_ip)
+            if needs_agent_update:
+                res["update_agent"] = True
             host_lbl = str(data.get("hostname") or res["machine_id"])
             ip_lbl = str(data.get("ip_address") or src_ip)
             if isinstance(data.get("installed"), list):
@@ -396,8 +455,10 @@ def handle_fleet_post(handler: Any, parsed: ParseResult) -> bool:
             return True
 
         res = db.process_agent_heartbeat(data, source_ip=src_ip)
+        if needs_agent_update:
+            res["update_agent"] = True
         host_hb = str(data.get("machine_id") or data.get("smbios_uuid") or src_ip)
-        STATE.fleet_log(f"[Heartbeat] {host_hb} ({src_ip}): dormente (needs_checkin={res.get('needs_checkin')}, wake_now={res.get('wake_now')}).")
+        STATE.fleet_log(f"[Heartbeat] {host_hb} ({src_ip}): dormente (needs_checkin={res.get('needs_checkin')}, wake_now={res.get('wake_now')}, update_agent={needs_agent_update}).")
         handler._send_json(res)
         return True
 
@@ -636,28 +697,15 @@ def handle_fleet_post(handler: Any, parsed: ParseResult) -> bool:
         return True
 
     if path == "/api/fleet/rescan":
-        single_id = str(data.get("machine_id") or "").strip()
-        machine_ids = data.get("machine_ids") if isinstance(data.get("machine_ids"), list) else []
-        scope_type = str(data.get("scope_type") or "").strip().lower()
-        scope_id = str(data.get("scope_id") or "").strip()
         try:
             max_concurrent = int(data.get("max_concurrent") if data.get("max_concurrent") is not None else 5)
         except (TypeError, ValueError):
             handler._send_json({"ok": False, "error": "Parâmetro max_concurrent inválido."}, HTTPStatus.BAD_REQUEST)
             return True
 
-        target_machines: list[dict[str, Any]] = []
-        if single_id:
-            m = db.get_machine(single_id)
-            if m:
-                target_machines.append(m)
-        elif machine_ids:
-            for mid in machine_ids:
-                m = db.get_machine(str(mid).strip())
-                if m:
-                    target_machines.append(m)
-        elif scope_type in ("room", "category", "global"):
-            target_machines = db.list_machines_for_scope(scope_type, scope_id)
+        scope_type = str(data.get("scope_type") or "").strip().lower()
+        scope_id = str(data.get("scope_id") or "").strip()
+        target_machines = _resolve_target_machines(db, data)
 
         if not target_machines:
             handler._send_json({"ok": False, "error": "Nenhuma máquina encontrada para varredura."}, HTTPStatus.BAD_REQUEST)
@@ -713,6 +761,105 @@ def handle_fleet_post(handler: Any, parsed: ParseResult) -> bool:
             max_concurrent=max_concurrent,
             on_result=lambda m, ok_r, msg_r: STATE.fleet_log(
                 f"[Varredura] {m['hostname']}: {'comando aceito' if ok_r else 'FALHA — ' + msg_r}"
+            ),
+        )
+        handler._send_json({"ok": True, "count": len(target_machines), "async": True})
+        return True
+
+    if path == "/api/fleet/machines/probe":
+        try:
+            max_concurrent = int(data.get("max_concurrent") if data.get("max_concurrent") is not None else 10)
+        except (TypeError, ValueError):
+            handler._send_json({"ok": False, "error": "Parâmetro max_concurrent inválido."}, HTTPStatus.BAD_REQUEST)
+            return True
+
+        scope_type = str(data.get("scope_type") or "").strip().lower()
+        scope_id = str(data.get("scope_id") or "").strip()
+        target_machines = _resolve_target_machines(db, data)
+        if not target_machines:
+            handler._send_json({"ok": False, "error": "Nenhuma máquina encontrada para verificação."}, HTTPStatus.BAD_REQUEST)
+            return True
+
+        results = STATE.fleet_dispatcher.probe_machines(target_machines, max_concurrent=max_concurrent)
+        online_count = sum(1 for r in results if r["reachable"])
+        offline_count = len(results) - online_count
+        db.record_audit(
+            "operador",
+            "fleet_probe",
+            "machine" if len(target_machines) == 1 else (scope_type or "machines"),
+            target_machines[0]["id"] if len(target_machines) == 1 else (scope_id or str(len(target_machines))),
+            f"alvos={len(results)}, online={online_count}, offline={offline_count}",
+            src_ip,
+        )
+        STATE.fleet_log(f"[Sonda] {len(results)} máquina(s) verificada(s): {online_count} acessível(is), {offline_count} offline.")
+        STATE.emit("fleet_update", {"event": "probe", "online": online_count, "offline": offline_count})
+        handler._send_json(
+            {
+                "ok": True,
+                "total": len(results),
+                "online": online_count,
+                "offline": offline_count,
+                "results": results,
+            }
+        )
+        return True
+
+    if path == "/api/fleet/agent/update":
+        try:
+            max_concurrent = int(data.get("max_concurrent") if data.get("max_concurrent") is not None else 5)
+        except (TypeError, ValueError):
+            handler._send_json({"ok": False, "error": "Parâmetro max_concurrent inválido."}, HTTPStatus.BAD_REQUEST)
+            return True
+
+        scope_type = str(data.get("scope_type") or "").strip().lower()
+        scope_id = str(data.get("scope_id") or "").strip()
+        target_machines = _resolve_target_machines(db, data)
+        if not target_machines:
+            handler._send_json({"ok": False, "error": "Nenhuma máquina encontrada para atualização do agente."}, HTTPStatus.BAD_REQUEST)
+            return True
+
+        server_url = handler._server_base_url()
+        db.record_audit(
+            "operador",
+            "fleet_update_agent",
+            "machine" if len(target_machines) == 1 else (scope_type or "machines"),
+            target_machines[0]["id"] if len(target_machines) == 1 else (scope_id or str(len(target_machines))),
+            f"alvos={len(target_machines)}",
+            src_ip,
+        )
+
+        if len(target_machines) == 1:
+            m = target_machines[0]
+            STATE.fleet_log(f"[Agente] Enviando atualização para {m['hostname']} ({m.get('ip_address')}:{m.get('agent_port', DEFAULT_AGENT_PORT)})...")
+            ok_upd, msg_upd = STATE.fleet_dispatcher.send_update_agent(
+                str(m.get("ip_address") or ""),
+                int(m.get("agent_port") or DEFAULT_AGENT_PORT),
+                m["id"],
+                server_url,
+            )
+            if not ok_upd:
+                STATE.fleet_log(f"[Agente] FALHA ao atualizar {m['hostname']}: {msg_upd}")
+                handler._send_json(
+                    {
+                        "ok": False,
+                        "machine_id": m["id"],
+                        "hostname": m["hostname"],
+                        "error": f"Não foi possível acionar {m['hostname']}: {msg_upd}",
+                    },
+                    HTTPStatus.BAD_GATEWAY,
+                )
+                return True
+            STATE.fleet_log(f"[Agente] {m['hostname']} aceitou a atualização e reiniciará o serviço.")
+            handler._send_json({"ok": True, "count": 1, "async": False, "machine_id": m["id"], "hostname": m["hostname"]})
+            return True
+
+        STATE.fleet_log(f"[Agente] Disparando atualização remota do agente para {len(target_machines)} máquina(s)...")
+        STATE.fleet_dispatcher.dispatch_update_agent_async(
+            target_machines,
+            server_url,
+            max_concurrent=max_concurrent,
+            on_result=lambda m, ok_r, msg_r: STATE.fleet_log(
+                f"[Agente] {m['hostname']}: {'atualização aceita' if ok_r else 'offline/falha — ' + msg_r}"
             ),
         )
         handler._send_json({"ok": True, "count": len(target_machines), "async": True})

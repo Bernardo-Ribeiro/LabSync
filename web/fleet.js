@@ -1445,6 +1445,71 @@ async function varrerFrota() {
   }
 }
 
+async function verificarOnlineFrota() {
+  const btn = document.getElementById("fl-btn-probe");
+  if (btn) btn.disabled = true;
+  let payload;
+  if (FLEET_SELECTED_MACHINES.size > 0) {
+    payload = { machine_ids: Array.from(FLEET_SELECTED_MACHINES), max_concurrent: 10 };
+  } else {
+    const cur = FLEET_LOCATIONS.find((l) => l.id === FLEET_SELECTED_LOC);
+    payload = {
+      scope_type: cur ? cur.kind : "global",
+      scope_id: cur ? cur.id : "global",
+      max_concurrent: 10,
+    };
+  }
+  toast("Verificando conectividade das máquinas...");
+  try {
+    const resp = await fleetFetch("/api/fleet/machines/probe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.ok) {
+      toast(data.error || "Não foi possível verificar as máquinas.", "fi-sr-exclamation");
+      return;
+    }
+    toast(`Verificação concluída: ${data.online} ligada(s), ${data.offline} offline (de ${data.total}).`);
+    carregarFrota(false);
+  } catch (e) {
+    toast("Erro de comunicação ao verificar máquinas.", "fi-sr-exclamation");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function atualizarAgenteFrota() {
+  const max_concurrent = parseInt(document.getElementById("fl-max-conc")?.value || "5", 10) || 5;
+  let payload;
+  if (FLEET_SELECTED_MACHINES.size > 0) {
+    payload = { machine_ids: Array.from(FLEET_SELECTED_MACHINES), max_concurrent };
+  } else {
+    const cur = FLEET_LOCATIONS.find((l) => l.id === FLEET_SELECTED_LOC);
+    payload = {
+      scope_type: cur ? cur.kind : "global",
+      scope_id: cur ? cur.id : "global",
+      max_concurrent,
+    };
+  }
+  const resp = await fleetFetch("/api/fleet/agent/update", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data.ok) {
+    toast(data.error || "Não foi possível disparar atualização do agente.", "fi-sr-exclamation");
+    return;
+  }
+  if (data.count === 1 && data.hostname) {
+    toast(`Atualização enviada para ${data.hostname}. O agente reiniciará em instantes.`);
+  } else {
+    toast(`Atualização disparada para ${data.count} máquina(s). Máquinas offline atualizarão no próximo boot.`);
+  }
+}
+
 async function dispararImplantacaoEscopo(locId) {
   const loc = FLEET_LOCATIONS.find((l) => l.id === locId);
   if (!loc) return;

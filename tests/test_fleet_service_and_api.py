@@ -53,6 +53,12 @@ class TestFleetServiceAndAPI(unittest.TestCase):
             "/wake/",
             "/api/fleet/agent/checkin",
             "/api/fleet/agent/heartbeat",
+            "$NextHbSeconds",
+            "$HbJitterMax",
+            "Invoke-AgentSelfUpdate",
+            "server->agent:GET:/api/fleet/agent/script",
+            "update_agent",
+            "Start-ScheduledTask -TaskName 'LabSyncAgent'",
             "server->agent:GET:/bancada",
             "server->agent:POST:/wake/",
             "ConvertFrom-Json",
@@ -108,7 +114,7 @@ class TestFleetServiceAndAPI(unittest.TestCase):
         self.assertNotIn("@([System.Text.Encoding]::UTF8.GetString", ps1)
         self.assertIn("Registry::HKEY_USERS\\*\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall", ps1)
         self.assertIn('Send-BootCheckin -ForceFull', ps1)
-        self.assertIn('@("wake", "rescan")', ps1)
+        self.assertIn('@("wake", "rescan", "update_agent")', ps1)
         self.assertIn("-MultipleInstances IgnoreNew", bat_inst)
         self.assertIn("Stop-ScheduledTask -TaskName 'LabSyncAgent'", bat_inst)
         self.assertIn("$_.ProcessId -ne $PID", bat_inst)
@@ -524,6 +530,95 @@ class TestFleetServiceAndAPI(unittest.TestCase):
                         context="server->agent:GET:/bancada",
                     )
                     self.assertTrue(b_ok, b_err)
+
+                # 7. POST /api/fleet/machines/probe sonda máquinas via TCP (com anti-SSRF) e atualiza status
+                m_on = test_db.upsert_machine({"hostname": "PROBE-ON", "ip_address": "192.168.10.21", "status": "offline"})
+                m_off = test_db.upsert_machine({"hostname": "PROBE-OFF", "ip_address": "192.168.10.22", "status": "sleeping"})
+
+                def fake_prober(ip: str, port_p: int, timeout: float) -> tuple[bool, str]:
+                    return (ip == "192.168.10.21", "online" if ip == "192.168.10.21" else "timeout")
+
+                STATE.fleet_dispatcher = FleetWakeDispatcher(test_db, test_secret, tcp_prober=fake_prober)
+                req_probe = Request(
+                    f"{base}/api/fleet/machines/probe",
+                    data=json.dumps({"machine_ids": [m_on["id"], m_off["id"]]}).encode(),
+                    headers=ui_hdrs,
+                    method="POST",
+                )
+                with urlopen(req_probe) as r:
+                    probe_res = json.loads(r.read().decode())
+                    self.assertTrue(probe_res["ok"])
+                    self.assertEqual(probe_res["total"], 2)
+                    self.assertEqual(probe_res["online"], 1)
+                    self.assertEqual(probe_res["offline"], 1)
+
+                self.assertEqual(test_db.get_machine(m_on["id"])["status"], "sleeping")
+                self.assertEqual(test_db.get_machine(m_off["id"])["status"], "offline")
+
+                # SSRF bloqueado no probe_machine
+                ok_ssrf, msg_ssrf = STATE.fleet_dispatcher.probe_machine("169.254.169.254", 8766)
+                self.assertFalse(ok_ssrf)
+                self.assertIn("não permitido", msg_ssrf.lower())
+
+                # 8. GET /api/fleet/agent/script assinado com HMAC + update_agent no heartbeat + POST /api/fleet/agent/update
+                with urlopen(f"{base}/api/fleet/agent/script?port=8766") as r:
+                    ag_bytes = r.read()
+                    a_ok, a_err = verify_payload(
+                        test_secret,
+                        ag_bytes,
+                        r.headers.get("X-LabSync-Timestamp", ""),
+                        r.headers.get("X-LabSync-Nonce", ""),
+                        r.headers.get("X-LabSync-Signature", ""),
+                        nonce_cache=NonceCache(),
+                        context="server->agent:GET:/api/fleet/agent/script",
+                    )
+                    self.assertTrue(a_ok, a_err)
+                    self.assertTrue(ag_bytes.decode("utf-8").startswith("# LabSync Fleet Agent"))
+
+                import hashlib
+
+                current_hash = hashlib.sha256(ag_bytes).hexdigest()
+
+                # Heartbeat com hash antigo -> servidor pede update_agent=True
+                hb_old_body = json.dumps(
+                    {"machine_id": m_on["id"], "ip_address": "192.168.10.21", "status": "sleeping", "agent_hash": "0" * 64}
+                ).encode("utf-8")
+                hb_old_hdrs = sign_payload(test_secret, hb_old_body, context="agent->server:POST:/api/fleet/agent/heartbeat")
+                hb_old_hdrs["Content-Type"] = "application/json"
+                with urlopen(Request(f"{base}/api/fleet/agent/heartbeat", data=hb_old_body, headers=hb_old_hdrs, method="POST")) as r:
+                    hb_old_res = json.loads(r.read().decode())
+                    self.assertTrue(hb_old_res.get("update_agent"))
+
+                # Heartbeat com hash atual -> sem update_agent
+                hb_cur_body = json.dumps(
+                    {"machine_id": m_on["id"], "ip_address": "192.168.10.21", "status": "sleeping", "agent_hash": current_hash}
+                ).encode("utf-8")
+                hb_cur_hdrs = sign_payload(test_secret, hb_cur_body, context="agent->server:POST:/api/fleet/agent/heartbeat")
+                hb_cur_hdrs["Content-Type"] = "application/json"
+                with urlopen(Request(f"{base}/api/fleet/agent/heartbeat", data=hb_cur_body, headers=hb_cur_hdrs, method="POST")) as r:
+                    hb_cur_res = json.loads(r.read().decode())
+                    self.assertFalse(hb_cur_res.get("update_agent", False))
+
+                # POST /api/fleet/agent/update envia action='update_agent' assinado para a máquina
+                sent_updates: list[tuple[str, bytes]] = []
+
+                def fake_upd_sender(url: str, headers: dict[str, str], body: bytes, timeout: float) -> tuple[bool, str]:
+                    sent_updates.append((url, body))
+                    return True, '{"ok":true,"status":"updating"}'
+
+                STATE.fleet_dispatcher = FleetWakeDispatcher(test_db, test_secret, http_sender=fake_upd_sender)
+                req_upd = Request(
+                    f"{base}/api/fleet/agent/update",
+                    data=json.dumps({"machine_id": m_on["id"]}).encode(),
+                    headers=ui_hdrs,
+                    method="POST",
+                )
+                with urlopen(req_upd) as r:
+                    upd_res = json.loads(r.read().decode())
+                    self.assertTrue(upd_res["ok"])
+                    self.assertEqual(upd_res["count"], 1)
+                self.assertEqual(len(sent_updates), 1)
+                self.assertEqual(json.loads(sent_updates[0][1].decode())["action"], "update_agent")
             finally:
                 server.shutdown()
                 server.server_close()

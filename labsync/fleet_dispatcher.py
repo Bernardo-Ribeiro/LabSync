@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import logging
+import socket
 import threading
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
@@ -22,7 +23,16 @@ from .fleet_security import (
 logger = logging.getLogger("labsync.fleet_dispatcher")
 
 HttpSender = Callable[[str, dict[str, str], bytes, float], tuple[bool, str]]
+TcpProber = Callable[[str, int, float], tuple[bool, str]]
 WAKE_HMAC_CONTEXT = "server->agent:POST:/wake/"
+
+
+def _default_tcp_prober(ip_address: str, port: int, timeout: float) -> tuple[bool, str]:
+    try:
+        with socket.create_connection((ip_address, port), timeout=timeout):
+            return True, "online"
+    except OSError as exc:
+        return False, f"Inacessível: {exc}"
 
 
 class _NoRedirectHandler(HTTPRedirectHandler):
@@ -58,11 +68,66 @@ class FleetWakeDispatcher:
         secret: str,
         http_sender: HttpSender | None = None,
         wake_timeout: float = 8.0,
+        tcp_prober: TcpProber | None = None,
+        probe_timeout: float = 1.5,
     ) -> None:
         self.db = fleet_db
         self.secret = secret
         self._sender: HttpSender = http_sender or _default_http_sender
         self.wake_timeout = wake_timeout
+        self._prober: TcpProber = tcp_prober or _default_tcp_prober
+        self.probe_timeout = probe_timeout
+
+    def probe_machine(self, ip_address: str, agent_port: int = DEFAULT_AGENT_PORT) -> tuple[bool, str]:
+        """Valida IP privado de LAN (anti-SSRF) e testa conexão TCP na porta do agente."""
+        ok_ip, ip_res = validate_lan_ipv4(ip_address)
+        if not ok_ip:
+            return False, ip_res
+        ok_port, port_res = validate_agent_port(agent_port or DEFAULT_AGENT_PORT)
+        if not ok_port:
+            return False, str(port_res)
+        return self._prober(ip_res, int(port_res), self.probe_timeout)
+
+    def probe_machines(
+        self,
+        machines: list[dict[str, Any]],
+        max_concurrent: int = 10,
+    ) -> list[dict[str, Any]]:
+        """Sonda conectividade TCP em lote com semáforo de concorrência e atualiza o banco."""
+        conc = max(1, min(30, int(max_concurrent or 10)))
+        sem = threading.Semaphore(conc)
+        results: list[dict[str, Any]] = []
+        res_lock = threading.Lock()
+        threads: list[threading.Thread] = []
+
+        def _probe_one(m: dict[str, Any]) -> None:
+            with sem:
+                mid = str(m.get("id") or "")
+                ip = str(m.get("ip_address") or "")
+                port = int(m.get("agent_port") or DEFAULT_AGENT_PORT)
+                ok, detail = self.probe_machine(ip, port)
+                updated = self.db.update_machine_reachability(mid, ok)
+                with res_lock:
+                    results.append(
+                        {
+                            "machine_id": mid,
+                            "hostname": m.get("hostname", ""),
+                            "ip_address": ip,
+                            "reachable": ok,
+                            "status": updated["status"] if updated else ("sleeping" if ok else "offline"),
+                            "detail": detail,
+                        }
+                    )
+
+        for m in machines:
+            th = threading.Thread(target=_probe_one, args=(m,), daemon=True)
+            threads.append(th)
+            th.start()
+
+        for th in threads:
+            th.join()
+
+        return results
 
     def send_wake(
         self,
@@ -129,6 +194,58 @@ class FleetWakeDispatcher:
 
             for m in machines:
                 th = threading.Thread(target=_scan_one, args=(m,), daemon=True)
+                threads.append(th)
+                th.start()
+            for th in threads:
+                th.join()
+
+        threading.Thread(target=_run, daemon=True).start()
+
+    def send_update_agent(
+        self,
+        ip_address: str,
+        agent_port: int,
+        machine_id: str,
+        server_url: str,
+    ) -> tuple[bool, str]:
+        """Envia comando assinado action='update_agent' para o agente se auto-atualizar."""
+        return self.send_wake(
+            ip_address,
+            agent_port,
+            {
+                "action": "update_agent",
+                "machine_id": machine_id,
+                "server_url": server_url,
+            },
+        )
+
+    def dispatch_update_agent_async(
+        self,
+        machines: list[dict[str, Any]],
+        server_url: str,
+        max_concurrent: int = 5,
+        on_result: Callable[[dict[str, Any], bool, str], None] | None = None,
+    ) -> None:
+        """Dispara atualizações de agente em lote com semáforo de concorrência."""
+        conc = max(1, min(20, int(max_concurrent or 5)))
+
+        def _run() -> None:
+            sem = threading.Semaphore(conc)
+            threads: list[threading.Thread] = []
+
+            def _update_one(m: dict[str, Any]) -> None:
+                with sem:
+                    ok, msg = self.send_update_agent(
+                        str(m.get("ip_address") or ""),
+                        int(m.get("agent_port") or DEFAULT_AGENT_PORT),
+                        str(m.get("id") or ""),
+                        server_url,
+                    )
+                    if on_result:
+                        on_result(m, ok, msg)
+
+            for m in machines:
+                th = threading.Thread(target=_update_one, args=(m,), daemon=True)
                 threads.append(th)
                 th.start()
             for th in threads:

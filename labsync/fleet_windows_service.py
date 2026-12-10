@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import ipaddress
 import json
 import re
@@ -20,6 +21,12 @@ from .fleet_security import (
 )
 
 _UNICODE_SINGLE_QUOTES = ("\u2018", "\u2019", "\u201a", "\u201b")
+AGENT_SCRIPT_HMAC_CONTEXT = "server->agent:GET:/api/fleet/agent/script"
+
+
+def calcular_hash_agente(ps1_text: str) -> str:
+    """Retorna o SHA-256 hex (minúsculo) dos bytes UTF-8 do script LabSyncAgent.ps1."""
+    return hashlib.sha256(ps1_text.encode("utf-8")).hexdigest()
 
 
 def _ps_sq(texto: str) -> str:
@@ -34,7 +41,7 @@ def gerar_agente_servico_ps1(
     server_url: str,
     catalogo: list[dict[str, Any]],
     agent_port: int = DEFAULT_AGENT_PORT,
-    heartbeat_seconds: int = 1200,
+    heartbeat_seconds: int = 600,
 ) -> str:
     """
     Gera o script PowerShell residente (C:\\ProgramData\\LabSync\\LabSyncAgent.ps1) para rodar como SYSTEM.
@@ -52,7 +59,7 @@ def gerar_agente_servico_ps1(
     ok_port, port_v = validate_agent_port(agent_port or DEFAULT_AGENT_PORT)
     if not ok_port:
         raise ValueError(str(port_v))
-    hb_sec = max(300, min(7200, int(heartbeat_seconds or 1200)))
+    hb_sec = max(300, min(7200, int(heartbeat_seconds or 600)))
     port = int(port_v)
 
     # Serializa catálogo como Base64-JSON puro (imune a injeção de aspas ASCII/Unicode no PowerShell)
@@ -86,9 +93,21 @@ def gerar_agente_servico_ps1(
         f"$AgentPort = {port}",
         f"$HeartbeatSeconds = {hb_sec}",
         '$InstallDir = "C:\\ProgramData\\LabSync"',
+        '$AgentScriptPath = Join-Path $InstallDir "LabSyncAgent.ps1"',
         '$SecretPath = "C:\\ProgramData\\LabSync\\fleet.secret"',
         '$LogPath = "C:\\ProgramData\\LabSync\\agent.log"',
         '$ErrorActionPreference = "Continue"',
+        '$script:ExitForUpdate = $false',
+        '$script:UpdateAttempted = $false',
+        '$AgentHash = ""',
+        "try {",
+        "    if (Test-Path -LiteralPath $AgentScriptPath) {",
+        "        $shaSelf = [System.Security.Cryptography.SHA256]::Create()",
+        "        $selfBytes = [System.IO.File]::ReadAllBytes($AgentScriptPath)",
+        '        $AgentHash = ([System.BitConverter]::ToString($shaSelf.ComputeHash($selfBytes)) -replace "-", "").ToLowerInvariant()',
+        "        $shaSelf.Dispose()",
+        "    }",
+        "} catch {}",
         'try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}',
         "",
         "function Write-AgentLog {",
@@ -258,6 +277,7 @@ def gerar_agente_servico_ps1(
         "    $script:Inv = Get-InventorySnapshot",
         "    $payload = $script:Hw.Clone()",
         '    $payload["inventory_hash"] = $script:Inv.hash',
+        '    if ($AgentHash) { $payload["agent_hash"] = $AgentHash }',
         "    if ($ForceFull) {",
         '        $payload["installed"] = @($script:Inv.items)',
         "    }",
@@ -315,7 +335,63 @@ def gerar_agente_servico_ps1(
         "    Send-BootCheckin | Out-Null",
         "}",
         "",
+        "function Invoke-AgentSelfUpdate {",
+        "    param([switch]$Force)",
+        "    if (-not $Force -and $script:UpdateAttempted) { return $false }",
+        "    $script:UpdateAttempted = $true",
+        '    Write-AgentLog "Baixando atualizacao do agente em /api/fleet/agent/script..."',
+        '    $tmpNew = Join-Path $InstallDir "LabSyncAgent.ps1.new"',
+        "    try {",
+        '        $httpReq = [System.Net.HttpWebRequest]::Create("$ServerUrl/api/fleet/agent/script?port=$AgentPort")',
+        '        $httpReq.Method = "GET"',
+        "        $httpReq.Timeout = 20000",
+        "        $httpResp = $httpReq.GetResponse()",
+        "        try {",
+        '            $tsHdr = [string]($httpResp.Headers["X-LabSync-Timestamp"])',
+        '            $nonceHdr = [string]($httpResp.Headers["X-LabSync-Nonce"])',
+        '            $sigHdr = [string]($httpResp.Headers["X-LabSync-Signature"])',
+        "            $respStream = $httpResp.GetResponseStream()",
+        "            $msResp = New-Object System.IO.MemoryStream",
+        "            $respStream.CopyTo($msResp)",
+        "            $scriptBytes = $msResp.ToArray()",
+        "            $msResp.Dispose()",
+        "            $respStream.Dispose()",
+        "        } finally {",
+        "            $httpResp.Close()",
+        "        }",
+        '        if (-not (Test-SignedHeaders -Context "server->agent:GET:/api/fleet/agent/script" -TsHdr $tsHdr -NonceHdr $nonceHdr -SigHdr $sigHdr -BodyBytes $scriptBytes)) {',
+        '            Write-AgentLog "ALERTA DE SEGURANCA: assinatura HMAC de /api/fleet/agent/script invalida. Atualizacao abortada."',
+        "            return $false",
+        "        }",
+        "        $scriptText = [System.Text.Encoding]::UTF8.GetString($scriptBytes)",
+        '        if ($scriptBytes.Length -lt 500 -or -not $scriptText.StartsWith("# LabSync Fleet Agent")) {',
+        '            Write-AgentLog "Script recebido invalido ou incompleto. Atualizacao abortada."',
+        "            return $false",
+        "        }",
+        "        $shaNew = [System.Security.Cryptography.SHA256]::Create()",
+        '        $newHash = ([System.BitConverter]::ToString($shaNew.ComputeHash($scriptBytes)) -replace "-", "").ToLowerInvariant()',
+        "        $shaNew.Dispose()",
+        "        if ($AgentHash -and ($newHash -eq $AgentHash)) {",
+        '            Write-AgentLog "Agente ja esta na versao mais recente ($newHash)."',
+        "            return $false",
+        "        }",
+        "        [System.IO.File]::WriteAllBytes($tmpNew, $scriptBytes)",
+        "        Move-Item -LiteralPath $tmpNew -Destination $AgentScriptPath -Force",
+        '        Write-AgentLog "Agente atualizado para $newHash. Reiniciando tarefa LabSyncAgent..."',
+        "        $script:ExitForUpdate = $true",
+        "        if ($Listener -and $Listener.IsListening) { try { $Listener.Stop() } catch {} }",
+        '        Start-Process -FilePath "powershell.exe" -WindowStyle Hidden -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "Start-Sleep -Seconds 2; Start-ScheduledTask -TaskName \'LabSyncAgent\'")',
+        "        return $true",
+        "    } catch {",
+        '        Write-AgentLog "Erro ao atualizar agente: $_"',
+        "        if (Test-Path -LiteralPath $tmpNew) { Remove-Item -LiteralPath $tmpNew -Force -ErrorAction SilentlyContinue }",
+        "        return $false",
+        "    }",
+        "}",
+        "",
+        "$Listener = $null",
         "$bootResp = Send-BootCheckin",
+        "if ($bootResp -and $bootResp.update_agent) { if (Invoke-AgentSelfUpdate) { exit 0 } }",
         "if ($bootResp -and $bootResp.pending_deployment) { Start-LiveWorkbenchBurst }",
         "",
         "# 2. Listener dormente de baixo consumo em /wake/ (POST + HMAC com contexto + anti-replay + checagem de payload)",
@@ -325,16 +401,20 @@ def gerar_agente_servico_ps1(
         'Write-AgentLog "Escutando /wake/ na porta $AgentPort (modo dormente)."',
         "",
         "$LastHb = [DateTime]::UtcNow",
+        "$HbJitterMax = [Math]::Max(15, [int]($HeartbeatSeconds * 0.15))",
+        "$NextHbSeconds = $HeartbeatSeconds + (Get-Random -Minimum (-$HbJitterMax) -Maximum ($HbJitterMax + 1))",
         "try {",
         "    while ($Listener.IsListening) {",
         "        $ctxTask = $Listener.GetContextAsync()",
         "        while (-not $ctxTask.Wait(2000)) {",
-        "            if (([DateTime]::UtcNow - $LastHb).TotalSeconds -ge $HeartbeatSeconds) {",
+        "            if (([DateTime]::UtcNow - $LastHb).TotalSeconds -ge $NextHbSeconds) {",
         "                $LastHb = [DateTime]::UtcNow",
+        "                $NextHbSeconds = $HeartbeatSeconds + (Get-Random -Minimum (-$HbJitterMax) -Maximum ($HbJitterMax + 1))",
         "                $script:Hw = Get-HardwareInfo",
         "                try {",
-        '                    $hb = Invoke-SignedPost -Path "/api/fleet/agent/heartbeat" -Payload @{ machine_id = $MachineId; smbios_uuid = $Hw.smbios_uuid; ip_address = $Hw.ip_address; status = "sleeping" }',
-        "                    if ($hb.needs_checkin) { Send-BootCheckin | Out-Null }",
+        '                    $hb = Invoke-SignedPost -Path "/api/fleet/agent/heartbeat" -Payload @{ machine_id = $MachineId; smbios_uuid = $Hw.smbios_uuid; ip_address = $Hw.ip_address; status = "sleeping"; agent_hash = $AgentHash }',
+        "                    if ($hb.update_agent) { if (Invoke-AgentSelfUpdate) { break } }",
+        "                    elseif ($hb.needs_checkin) { Send-BootCheckin | Out-Null }",
         "                    elseif ($hb.wake_now) { Start-LiveWorkbenchBurst }",
         "                } catch {}",
         "            }",
@@ -378,7 +458,7 @@ def gerar_agente_servico_ps1(
         "        $wakeAction = ''",
         "        try {",
         "            $wakeObj = [System.Text.Encoding]::UTF8.GetString($bodyBytes) | ConvertFrom-Json",
-        '            if ($wakeObj -and ($wakeObj.action -in @("wake", "rescan"))) {',
+        '            if ($wakeObj -and ($wakeObj.action -in @("wake", "rescan", "update_agent"))) {',
         "                if (-not $MachineId -or -not $wakeObj.machine_id -or ($wakeObj.machine_id -eq $MachineId)) {",
         "                    $wakeValid = $true",
         "                    $wakeAction = [string]$wakeObj.action",
@@ -393,18 +473,25 @@ def gerar_agente_servico_ps1(
         "            continue",
         "        }",
         "        $res.StatusCode = 200",
-        '        $respStatus = if ($wakeAction -eq "rescan") { "rescanning" } else { "waking" }',
+        '        $respStatus = if ($wakeAction -eq "rescan") { "rescanning" } elseif ($wakeAction -eq "update_agent") { "updating" } else { "waking" }',
         '        $out = [System.Text.Encoding]::UTF8.GetBytes("{`"ok`":true,`"status`":`"$respStatus`"}")',
         "        $res.OutputStream.Write($out, 0, $out.Length)",
         "        $res.Close()",
         '        if ($wakeAction -eq "rescan") {',
         "            Send-BootCheckin -ForceFull | Out-Null",
+        '        } elseif ($wakeAction -eq "update_agent") {',
+        "            if (Invoke-AgentSelfUpdate -Force) { break }",
         "        } else {",
         "            Start-LiveWorkbenchBurst",
         "        }",
         "    }",
         "} finally {",
-        "    $Listener.Stop()",
+        "    if (-not $script:ExitForUpdate) {",
+        "        try {",
+        '            Invoke-SignedPost -Path "/api/fleet/agent/heartbeat" -Payload @{ machine_id = $MachineId; smbios_uuid = $Hw.smbios_uuid; ip_address = $Hw.ip_address; status = "offline" } | Out-Null',
+        "        } catch {}",
+        "    }",
+        "    if ($Listener -and $Listener.IsListening) { try { $Listener.Stop() } catch {} }",
         "}",
     ]
     return "\r\n".join(linhas) + "\r\n"

@@ -23,10 +23,15 @@ VALID_MACHINE_STATUSES = ("online", "sleeping", "installing", "waiting_manual", 
 VALID_INSTALLED_STATUSES = ("instalado", "erro", "nao_instalado")
 MAX_PAGE_SIZE = 100
 MAX_DEPLOYMENT_HISTORY = 50
+HEARTBEAT_STALE_SECONDS = 1350  # 22m30s (metade de uma aula de 45 min; ~2.25x o heartbeat padrão de 10 min)
 
 
 def _now_str() -> str:
     return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _past_str(seconds_ago: int) -> str:
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - max(0, int(seconds_ago))))
 
 
 class FleetDB:
@@ -786,6 +791,46 @@ class FleetDB:
                 "pending_deployment": dict(pending) if pending else None,
             }
 
+    def expire_stale_machines(self, stale_seconds: int = HEARTBEAT_STALE_SECONDS) -> int:
+        """Marca como 'offline' máquinas que já enviaram heartbeat/check-in mas ultrapassaram o limite sem contato."""
+        sec = max(1, int(stale_seconds))
+        cutoff = _past_str(sec)
+        now = _now_str()
+        with self._lock:
+            cur = self._conn.execute(
+                """
+                UPDATE fleet_machines
+                SET status = 'offline', updated_at = ?
+                WHERE status != 'offline' AND last_seen_at != '' AND last_seen_at < ?
+                """,
+                (now, cutoff),
+            )
+            if cur.rowcount:
+                self._conn.commit()
+            return cur.rowcount
+
+    def update_machine_reachability(self, machine_id: str, reachable: bool) -> dict[str, Any] | None:
+        """Atualiza status e last_seen_at após sonda ativa de rede (sem sobrescrever instalação em andamento)."""
+        now = _now_str()
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM fleet_machines WHERE id = ?", (machine_id,)).fetchone()
+            if not row:
+                return None
+            current_status = row["status"]
+            if reachable:
+                new_status = current_status if current_status in ("installing", "waiting_manual", "online", "sleeping") else "sleeping"
+                self._conn.execute(
+                    "UPDATE fleet_machines SET status = ?, last_seen_at = ?, updated_at = ? WHERE id = ?",
+                    (new_status, now, now, machine_id),
+                )
+            else:
+                self._conn.execute(
+                    "UPDATE fleet_machines SET status = 'offline', updated_at = ? WHERE id = ?",
+                    (now, machine_id),
+                )
+            self._conn.commit()
+            return self.get_machine(machine_id)
+
     # ── Busca, Filtragem e Paginação 100% Server-Side ─────────────────────
 
     def query_machines(
@@ -818,6 +863,7 @@ class FleetDB:
         sort_desc = (sort_dir or "asc").strip().lower() == "desc"
 
         with self._lock:
+            self.expire_stale_machines()
             clauses: list[str] = []
             params: list[Any] = []
 
