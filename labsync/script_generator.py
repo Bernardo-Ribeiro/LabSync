@@ -68,6 +68,7 @@ def gerar_script_ps1(
         ")",
         "",
         '$ErrorActionPreference = "Continue"',
+        'try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}',
         '$env:SEE_MASK_NOZONECHECKS = "1"',
         '$InicioExecucao = Get-Date',
         '$script:StatusFinal = "Interrompido pelo usuário (Ctrl+C) ou encerramento forçado"',
@@ -722,11 +723,14 @@ def gerar_script_ps1(
             reg_ps = _ps_single_quote(_padrao_registro_software(item))
             chk_ps = _ps_single_quote(_caminho_deteccao_software(item))
             exato_ps = _ps_single_quote((items_state.get(item["id"]) or {}).get("filename", ""))
-            linhas.append(f'    @("{sw_id_ps}", "{nome_ps}", "{padrao_ps}", "{args_ps}", \'{reg_ps}\', \'{chk_ps}\', \'{exato_ps}\'){virgula}')
+            linhas.append(
+                f'    @{{ id = "{sw_id_ps}"; nome = "{nome_ps}"; padrao = "{padrao_ps}"; args = "{args_ps}"; '
+                f"reg = '{reg_ps}'; chk = '{chk_ps}'; exato = '{exato_ps}' }}{virgula}"
+            )
         linhas += [
             ")",
             "foreach ($item in $filaSilenciosa) {",
-            "    Install-Pacote -SoftwareId $item[0] -Nome $item[1] -PadraoArquivo $item[2] -Argumentos $item[3] -PadraoRegistro $item[4] -CaminhoCheck $item[5] -ArquivoExato $item[6]",
+            "    Install-Pacote -SoftwareId $item.id -Nome $item.nome -PadraoArquivo $item.padrao -Argumentos $item.args -PadraoRegistro $item.reg -CaminhoCheck $item.chk -ArquivoExato $item.exato",
             "}",
         ]
 
@@ -745,58 +749,61 @@ def gerar_script_ps1(
             reg_ps = _ps_single_quote(_padrao_registro_software(item))
             chk_ps = _ps_single_quote(_caminho_deteccao_software(item))
             exato_ps = _ps_single_quote((items_state.get(item["id"]) or {}).get("filename", ""))
-            linhas.append(f'        @("{sw_id_ps}", "{nome_ps}", "{padrao_ps}", \'{reg_ps}\', \'{chk_ps}\', \'{exato_ps}\'){virgula}')
+            linhas.append(
+                f'        @{{ id = "{sw_id_ps}"; nome = "{nome_ps}"; padrao = "{padrao_ps}"; '
+                f"reg = '{reg_ps}'; chk = '{chk_ps}'; exato = '{exato_ps}' }}{virgula}"
+            )
         linhas += [
             "    )",
             "    foreach ($m in $manuais) {",
             "        if ($script:BancadaCancelada) { break }",
-            "        $jaMan = Test-SoftwareInstalado -PadraoRegistro $m[3] -CaminhoCheck $m[4]",
+            "        $jaMan = Test-SoftwareInstalado -PadraoRegistro $m.reg -CaminhoCheck $m.chk",
             "        if ($jaMan) {",
-            '            Write-Log "[$($m[1])] Já instalado ($jaMan) - pulando." "DarkGray"',
-            '            Add-Relatorio -SoftwareId $m[0] -Nome $m[1] -Status "instalado" -Motivo "Já instalado"',
-            '            Send-ProgressoBancada -SoftwareId $m[0] -Nome $m[1] -Estado "instalado" -Motivo "Já instalado" -LogLine "[$($m[1])] Já instalado - pulando."',
+            '            Write-Log "[$($m.nome)] Já instalado ($jaMan) - pulando." "DarkGray"',
+            '            Add-Relatorio -SoftwareId $m.id -Nome $m.nome -Status "instalado" -Motivo "Já instalado"',
+            '            Send-ProgressoBancada -SoftwareId $m.id -Nome $m.nome -Estado "instalado" -Motivo "Já instalado" -LogLine "[$($m.nome)] Já instalado - pulando."',
             "            continue",
             "        }",
-            "        $arq = Find-Instalador -ArquivoExato $m[5] -PadraoArquivo $m[2]",
+            "        $arq = Find-Instalador -ArquivoExato $m.exato -PadraoArquivo $m.padrao",
             "        $manBancada = $false",
             "        if (-not $arq -and $script:ModoBancada) {",
             "            try {",
-            "                $arq = Download-InstaladorBancada -SoftwareId $m[0] -Nome $m[1] -NomeSugerido $m[5]",
+            "                $arq = Download-InstaladorBancada -SoftwareId $m.id -Nome $m.nome -NomeSugerido $m.exato",
             "                if ($arq) { $manBancada = $true }",
             "            } catch {",
-            '                Write-Log "[$($m[1])] Erro ao baixar instalador manual do LabSync: $_" "Red"',
-            '                Add-Relatorio -SoftwareId $m[0] -Nome $m[1] -Status "erro" -Motivo "Erro ao baixar do LabSync: $($_.Exception.Message)" -ExitCode 1',
-            '                Send-ProgressoBancada -SoftwareId $m[0] -Nome $m[1] -Estado "erro" -Motivo "Erro ao baixar do LabSync: $($_.Exception.Message)" -ExitCode 1 -LogLine "[$($m[1])] Erro ao baixar."',
+            '                Write-Log "[$($m.nome)] Erro ao baixar instalador manual do LabSync: $_" "Red"',
+            '                Add-Relatorio -SoftwareId $m.id -Nome $m.nome -Status "erro" -Motivo "Erro ao baixar do LabSync: $($_.Exception.Message)" -ExitCode 1',
+            '                Send-ProgressoBancada -SoftwareId $m.id -Nome $m.nome -Estado "erro" -Motivo "Erro ao baixar do LabSync: $($_.Exception.Message)" -ExitCode 1 -LogLine "[$($m.nome)] Erro ao baixar."',
             "                continue",
             "            }",
             "        }",
             "        if ($arq) {",
-            '            $script:ItemAtual = $m[1]',
+            '            $script:ItemAtual = $m.nome',
             '            $manLocal = ""',
             "            try {",
             "                if ($manBancada) {",
             "                    $manLocal = $arq.FullName",
             "                } else {",
-            '                    Send-ProgressoBancada -SoftwareId $m[0] -Nome $m[1] -Estado "baixando" -Motivo "Copiando da rede ($($arq.Name))..." -LogLine "[$($m[1])] Copiando da rede..."',
-            "                    $manLocal = Copy-ParaLocal -Origem $arq -Nome $m[1]",
+            '                    Send-ProgressoBancada -SoftwareId $m.id -Nome $m.nome -Estado "baixando" -Motivo "Copiando da rede ($($arq.Name))..." -LogLine "[$($m.nome)] Copiando da rede..."',
+            "                    $manLocal = Copy-ParaLocal -Origem $arq -Nome $m.nome",
             "                }",
-            '                Write-Log "[$($m[1])] Abrindo instalador manual ($($arq.Name))..." "Yellow"',
-            '                Send-ProgressoBancada -SoftwareId $m[0] -Nome $m[1] -Estado "aguardando_manual" -Motivo "Confirme a instalação na tela do PC da bancada ($($arq.Name))" -LogLine "[$($m[1])] Aguardando confirmação manual na tela ($($arq.Name))..."',
+            '                Write-Log "[$($m.nome)] Abrindo instalador manual ($($arq.Name))..." "Yellow"',
+            '                Send-ProgressoBancada -SoftwareId $m.id -Nome $m.nome -Estado "aguardando_manual" -Motivo "Confirme a instalação na tela do PC da bancada ($($arq.Name))" -LogLine "[$($m.nome)] Aguardando confirmação manual na tela ($($arq.Name))..."',
             "                $proc = Start-Process -FilePath $manLocal -PassThru",
-            '                Wait-ProcessoAnimado -Proc $proc -Label "[$($m[1])] Aguardando instalador"',
+            '                Wait-ProcessoAnimado -Proc $proc -Label "[$($m.nome)] Aguardando instalador"',
             "                if ($proc.ExitCode -in 0, 3010) {",
-            '                    Write-Log "[$($m[1])] Concluído (Código: $($proc.ExitCode))." "Gray"',
-            '                    Add-Relatorio -SoftwareId $m[0] -Nome $m[1] -Status "instalado" -ExitCode $proc.ExitCode',
-            '                    Send-ProgressoBancada -SoftwareId $m[0] -Nome $m[1] -Estado "instalado" -Motivo "Confirmado manualmente" -ExitCode $proc.ExitCode -LogLine "[$($m[1])] Confirmado e concluído."',
+            '                    Write-Log "[$($m.nome)] Concluído (Código: $($proc.ExitCode))." "Gray"',
+            '                    Add-Relatorio -SoftwareId $m.id -Nome $m.nome -Status "instalado" -ExitCode $proc.ExitCode',
+            '                    Send-ProgressoBancada -SoftwareId $m.id -Nome $m.nome -Estado "instalado" -Motivo "Confirmado manualmente" -ExitCode $proc.ExitCode -LogLine "[$($m.nome)] Confirmado e concluído."',
             "                } else {",
-            '                    Write-Log "[$($m[1])] Finalizado com código $($proc.ExitCode)." "Red"',
-            '                    Add-Relatorio -SoftwareId $m[0] -Nome $m[1] -Status "erro" -Motivo "Instalador manual retornou código $($proc.ExitCode)" -ExitCode $proc.ExitCode',
-            '                    Send-ProgressoBancada -SoftwareId $m[0] -Nome $m[1] -Estado "erro" -Motivo "Instalador manual retornou código $($proc.ExitCode)" -ExitCode $proc.ExitCode -LogLine "[$($m[1])] Erro (Código: $($proc.ExitCode))."',
+            '                    Write-Log "[$($m.nome)] Finalizado com código $($proc.ExitCode)." "Red"',
+            '                    Add-Relatorio -SoftwareId $m.id -Nome $m.nome -Status "erro" -Motivo "Instalador manual retornou código $($proc.ExitCode)" -ExitCode $proc.ExitCode',
+            '                    Send-ProgressoBancada -SoftwareId $m.id -Nome $m.nome -Estado "erro" -Motivo "Instalador manual retornou código $($proc.ExitCode)" -ExitCode $proc.ExitCode -LogLine "[$($m.nome)] Erro (Código: $($proc.ExitCode))."',
             "                }",
             "            } catch {",
-            '                Write-Log "[$($m[1])] Erro ao abrir instalador manual: $_" "Red"',
-            '                Add-Relatorio -SoftwareId $m[0] -Nome $m[1] -Status "erro" -Motivo "$($_.Exception.Message)" -ExitCode 1',
-            '                Send-ProgressoBancada -SoftwareId $m[0] -Nome $m[1] -Estado "erro" -Motivo "$($_.Exception.Message)" -ExitCode 1 -LogLine "[$($m[1])] Erro: $($_.Exception.Message)"',
+            '                Write-Log "[$($m.nome)] Erro ao abrir instalador manual: $_" "Red"',
+            '                Add-Relatorio -SoftwareId $m.id -Nome $m.nome -Status "erro" -Motivo "$($_.Exception.Message)" -ExitCode 1',
+            '                Send-ProgressoBancada -SoftwareId $m.id -Nome $m.nome -Estado "erro" -Motivo "$($_.Exception.Message)" -ExitCode 1 -LogLine "[$($m.nome)] Erro: $($_.Exception.Message)"',
             "            } finally {",
             "                if ($manBancada) {",
             '                    if ($manLocal -and (Test-Path -LiteralPath $manLocal)) { Remove-Item -LiteralPath $manLocal -Force -ErrorAction SilentlyContinue }',
@@ -805,9 +812,9 @@ def gerar_script_ps1(
             "                }",
             "            }",
             "        } else {",
-            '            Write-Log "[$($m[1])] Instalador manual não encontrado ($($m[2])) - pulando." "Yellow"',
-            '            Add-Relatorio -SoftwareId $m[0] -Nome $m[1] -Status "nao_instalado" -Motivo "Instalador manual não encontrado ($($m[2]))" -ExitCode -1',
-            '            Send-ProgressoBancada -SoftwareId $m[0] -Nome $m[1] -Estado "nao_instalado" -Motivo "Instalador manual não encontrado ($($m[2]))" -ExitCode -1 -LogLine "[$($m[1])] Não encontrado."',
+            '            Write-Log "[$($m.nome)] Instalador manual não encontrado ($($m.padrao)) - pulando." "Yellow"',
+            '            Add-Relatorio -SoftwareId $m.id -Nome $m.nome -Status "nao_instalado" -Motivo "Instalador manual não encontrado ($($m.padrao))" -ExitCode -1',
+            '            Send-ProgressoBancada -SoftwareId $m.id -Nome $m.nome -Estado "nao_instalado" -Motivo "Instalador manual não encontrado ($($m.padrao))" -ExitCode -1 -LogLine "[$($m.nome)] Não encontrado."',
             "        }",
             "    }",
             "}",
@@ -832,11 +839,11 @@ def gerar_script_ps1(
             virgula = "," if idx < len(atalhos_gui) - 1 else ""
             nome_ps = nome_at.replace('"', '`"')
             chk_ps = _ps_single_quote(exe_chk)
-            linhas.append(f'        @("{nome_ps}", \'{chk_ps}\'){virgula}')
+            linhas.append(f'        @{{ nome = "{nome_ps}"; exe = \'{chk_ps}\' }}{virgula}')
         linhas += [
             "    )",
             "    foreach ($at in $atalhos) {",
-            "        Ensure-AtalhoDesktop -Nome $at[0] -CaminhoExecutavel $at[1]",
+            "        Ensure-AtalhoDesktop -Nome $at.nome -CaminhoExecutavel $at.exe",
             "    }",
             "}",
         ]

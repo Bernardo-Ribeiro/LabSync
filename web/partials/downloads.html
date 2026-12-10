@@ -1,0 +1,116 @@
+    <div id="view-downloads">
+    <div class="stats">
+      <button type="button" class="stat stat-filter" data-dl-filter="todos" onclick="toggleFiltroStatDownload('todos')" title="Mostrar todos os softwares do catálogo"><span class="label">Todos</span><span class="val" id="st-total">0</span></button>
+      <button type="button" class="stat stat-filter" data-dl-filter="existente" onclick="toggleFiltroStatDownload('existente')" title="Filtrar softwares já presentes na pasta"><span class="label">Na pasta</span><span class="val" id="st-ex">0</span></button>
+      <button type="button" class="stat stat-filter" data-dl-filter="ok" onclick="toggleFiltroStatDownload('ok')" title="Filtrar softwares baixados agora"><span class="label">Baixados</span><span class="val" id="st-ok">0</span></button>
+      <button type="button" class="stat stat-filter" data-dl-filter="andamento" onclick="toggleFiltroStatDownload('andamento')" title="Filtrar downloads em andamento"><span class="label">Em andamento</span><span class="val" id="st-dl">0</span></button>
+      <button type="button" class="stat stat-filter" data-dl-filter="manual" onclick="toggleFiltroStatDownload('manual')" title="Filtrar softwares manuais"><span class="label">Manuais</span><span class="val" id="st-man">0</span></button>
+      <button type="button" class="stat stat-filter" data-dl-filter="falha" onclick="toggleFiltroStatDownload('falha')" title="Filtrar softwares com falha"><span class="label">Falhas</span><span class="val" id="st-err">0</span></button>
+    </div>
+
+    <div class="grid-2">
+      <!-- Importar Planilha -->
+      <section class="card" aria-labelledby="dl-sheet-heading">
+        <div class="card-header">
+          <h2 class="card-title" id="dl-sheet-heading"><i class="fi fi-sr-file-spreadsheet" aria-hidden="true"></i> Planilha de Softwares</h2>
+          <span class="small" id="sheet-summary">Nenhum arquivo importado</span>
+        </div>
+        <div class="dropzone" id="dropzone">
+          <input type="file" id="file-input" accept=".ods,.xlsx,.csv,.tsv" style="display:none" aria-label="Selecionar planilha de softwares" />
+          <div class="dropzone-icon"><i class="fi fi-sr-upload" aria-hidden="true"></i></div>
+          <p><strong>Arraste a planilha aqui</strong> ou clique para selecionar</p>
+          <p>Formatos aceitos: .ods, .xlsx e .csv</p>
+        </div>
+        <div id="sheet-result" style="display:none; margin-top:12px;">
+          <div class="small">Filtrar por coluna de máquina da planilha:</div>
+          <div class="chips" id="machine-chips"></div>
+          <div id="sheet-alerts"></div>
+        </div>
+      </section>
+
+      <!-- Pasta Destino e Comandos -->
+      <section class="card" aria-labelledby="dl-dest-heading">
+        <div class="card-header">
+          <h2 class="card-title" id="dl-dest-heading"><i class="fi fi-sr-folder" aria-hidden="true"></i> Destino e Downloads</h2>
+          <div class="row" style="gap:6px;">
+            <span class="badge" id="smb-session-badge"><i class="fi fi-sr-lock" aria-hidden="true"></i> SMB não autenticado</span>
+            <button type="button" class="btn-sm" id="btn-smb-auth" onclick="abrirModalSmbAuth(null)"><i class="fi fi-sr-key" aria-hidden="true"></i> Autenticar TI</button>
+            <button type="button" class="btn-sm" id="btn-smb-logout" onclick="encerrarSessaoSmb()" style="display:none;"><i class="fi fi-sr-sign-out-alt" aria-hidden="true"></i> Sair</button>
+          </div>
+        </div>
+        <div class="row">
+          <input type="text" id="destino-input" aria-label="Pasta destino ou compartilhamento Samba" style="flex:1; min-width:220px;" placeholder="smb://servidor-arquivos/Softwares/Instaladores" />
+          <button type="button" id="btn-scan" onclick="verificarDestino()"><i class="fi fi-sr-search" aria-hidden="true"></i> Verificar</button>
+        </div>
+        <div class="small" id="destino-status" style="margin-top:6px;" role="status" aria-live="polite"></div>
+
+        <div class="row" style="margin-top:12px; gap:14px;">
+          <label class="small" style="display:inline-flex; align-items:center; gap:5px;">
+            <input type="checkbox" id="chk-forcar" /> Forçar atualização
+          </label>
+          <label class="small" style="display:inline-flex; align-items:center; gap:5px;">
+            <input type="checkbox" id="chk-diretos" /> Somente links diretos
+          </label>
+        </div>
+
+        <div class="row" style="margin-top:14px;">
+          <button type="button" class="btn-primary" id="btn-dl-sel" onclick="iniciarDownload(false)"><i class="fi fi-sr-download" aria-hidden="true"></i> Baixar selecionados</button>
+          <button type="button" id="btn-dl-miss" onclick="iniciarDownload(true)"><i class="fi fi-sr-cloud-download" aria-hidden="true"></i> Baixar faltantes</button>
+          <button type="button" class="btn-danger" id="btn-cancel" onclick="cancelarDownload()" disabled><i class="fi fi-sr-stop" aria-hidden="true"></i> Cancelar</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Lista de Softwares -->
+    <section class="card" aria-labelledby="dl-catalog-heading">
+      <div class="card-header" style="flex-wrap:wrap;">
+        <div class="row">
+          <h2 class="card-title" id="dl-catalog-heading"><i class="fi fi-sr-document" aria-hidden="true"></i> Catálogo</h2>
+          <input type="search" id="search-input" aria-label="Buscar software no catálogo" placeholder="Buscar software..." oninput="renderTabela()" />
+          <select id="filter-status" aria-label="Filtrar por status de download" onchange="renderTabela()">
+            <option value="todos">Todos os status</option>
+            <option value="selecionados">Selecionados</option>
+            <option value="faltantes">Faltantes</option>
+            <option value="existente">Na pasta</option>
+            <option value="ok">Baixados agora</option>
+            <option value="andamento">Em andamento</option>
+            <option value="manual">Manuais</option>
+            <option value="falha">Falhas</option>
+          </select>
+          <select id="filter-cat" aria-label="Filtrar por categoria" onchange="renderTabela()">
+            <option value="todas">Todas as categorias</option>
+          </select>
+        </div>
+        <div class="row">
+          <button type="button" class="btn-sm" onclick="selecionarTodosVisiveis(true)"><i class="fi fi-sr-check" aria-hidden="true"></i> Marcar visíveis</button>
+          <button type="button" class="btn-sm" onclick="selecionarTodosVisiveis(false)"><i class="fi fi-sr-cross-small" aria-hidden="true"></i> Desmarcar visíveis</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col" style="width:36px;"><input type="checkbox" id="chk-master" aria-label="Selecionar todos os softwares visíveis" onchange="selecionarTodosVisiveis(this.checked)" /></th>
+              <th scope="col"><button type="button" class="th-sort" data-dl-sort="nome" onclick="ordenarTabelaDownloads('nome')">Software <span class="sort-arrow" aria-hidden="true">↕</span></button></th>
+              <th scope="col"><button type="button" class="th-sort" data-dl-sort="categoria" onclick="ordenarTabelaDownloads('categoria')">Categoria / Fase <span class="sort-arrow" aria-hidden="true">↕</span></button></th>
+              <th scope="col"><button type="button" class="th-sort" data-dl-sort="status" onclick="ordenarTabelaDownloads('status')">Status <span class="sort-arrow" aria-hidden="true">↕</span></button></th>
+              <th scope="col"><button type="button" class="th-sort" data-dl-sort="progresso" onclick="ordenarTabelaDownloads('progresso')">Progresso <span class="sort-arrow" aria-hidden="true">↕</span></button></th>
+              <th scope="col"><button type="button" class="th-sort" data-dl-sort="arquivo" onclick="ordenarTabelaDownloads('arquivo')">Arquivo e detalhes <span class="sort-arrow" aria-hidden="true">↕</span></button></th>
+              <th scope="col" style="width:96px;">Ação</th>
+            </tr>
+          </thead>
+          <tbody id="tbody-softwares"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Log ao vivo -->
+    <section class="card" style="margin-bottom:0;" aria-labelledby="dl-log-heading">
+      <div class="card-header">
+        <h2 class="card-title" id="dl-log-heading"><i class="fi fi-sr-terminal" aria-hidden="true"></i> Log de execução</h2>
+        <button type="button" class="btn-sm" onclick="document.getElementById('log-box').textContent=''"><i class="fi fi-sr-trash" aria-hidden="true"></i> Limpar</button>
+      </div>
+      <div class="log-box" id="log-box" role="log" aria-live="polite"></div>
+    </section>
+    </div><!-- /view-downloads -->

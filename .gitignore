@@ -13,6 +13,13 @@ venv/
 
 # Estado local / inventário de máquinas e configurações locais
 maquinas_status.json
+data/catalogo_softwares.json
+data/fleet.db
+data/fleet.db-wal
+data/fleet.db-shm
+data/fleet.secret
+data/fleet_admin.token
+data/fleet_admin.hash
 config.local.json
 .env
 .env.*

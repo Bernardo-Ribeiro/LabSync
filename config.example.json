@@ -4,5 +4,8 @@
   "scripts_share_subpath": "Scripts",
   "log_dir_windows": "C:\\Logs_Softwares",
   "default_profile": "lab_padrao",
-  "default_machines": []
+  "default_machines": [],
+  "server_url": "",
+  "server_ip": "",
+  "trust_proxy": false
 }

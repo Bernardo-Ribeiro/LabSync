@@ -37,7 +37,7 @@
 ## Recursos
 
 * **Zero dependências Python:** roda apenas com a biblioteca padrão do Python 3 (`ThreadingHTTPServer`, `zipfile`, `xml.etree`, `urllib`, `hashlib`, `subprocess`).
-* **100% customizável e editável pela interface:** todas as regras de detecção (`check_registry`, `check_path`, atalhos e argumentos silenciosos) ficam em `data/catalogo_softwares.json` e podem ser adicionadas, editadas ou excluídas direto pelo navegador.
+* **100% customizável e editável pela interface:** o repositório traz um catálogo genérico de exemplo em `data/catalogo_softwares.example.json`. Ao adicionar, editar ou excluir softwares pela interface (ou copiar o template), o seu catálogo personalizado é salvo em `data/catalogo_softwares.json` (ignorado pelo Git).
 * **Configuração isolada por ambiente:** basta copiar `config.example.json` para `config.local.json` (ignorado pelo Git) para definir o servidor Samba, título, pasta de logs e modelos de computador da sua infraestrutura.
 * **Importação de planilhas (`.ods`, `.xlsx`, `.csv`):** arraste a lista de softwares dos professores para detectar automaticamente os itens no catálogo, remover duplicados e filtrar por modelo de máquina.
 * **Descoberta automática de fontes e comandos (Winget + GitHub Releases):** lê `InstallerType`, `InstallerSwitches.Silent` e `DisplayName` direto dos manifestos YAML oficiais do Winget.
@@ -61,9 +61,10 @@
 
 ## Configuração para o seu ambiente
 
-1. Copie o modelo de configuração:
+1. Copie os modelos de configuração (opcionalmente também o catálogo de exemplo):
 ```bash
 cp config.example.json config.local.json
+cp data/catalogo_softwares.example.json data/catalogo_softwares.json   # opcional; também é criado ao editar pela UI
 ```
 2. Edite `config.local.json` com os dados da sua infraestrutura (este arquivo já está no `.gitignore` e nunca é enviado ao Git):
 ```json
@@ -104,7 +105,7 @@ python3 app.py --host 0.0.0.0 --port 8765   # permite receber relatórios das es
 ├── pyproject.toml                      # Metadados do projeto e configuração de ruff/pytest
 ├── README.md
 ├── data/
-│   └── catalogo_softwares.json         # Catálogo de softwares (gerenciado pela interface)
+│   └── catalogo_softwares.example.json # Template genérico do catálogo (personalizado salvo em catalogo_softwares.json)
 ├── docs/
 │   ├── manual-labsync.html             # Manual completo ilustrado (HTML único offline)
 │   ├── manual-labsync.pdf              # Versão PDF para impressão e compartilhamento
@@ -143,4 +144,4 @@ python3 -m unittest discover -s tests -v
 ## Segurança
 
 * Credenciais SMB nunca são gravadas em disco, logs, variáveis de ambiente ou armazenamento do navegador.
-* `config.local.json`, `maquinas_status.json`, `output/`, planilhas (`.ods`, `.xlsx`, `.csv`) e logs estão listados no `.gitignore` para evitar exposição acidental de dados internos no Git.
+* `config.local.json`, `data/catalogo_softwares.json`, `data/fleet.db`, `maquinas_status.json`, `output/`, planilhas (`.ods`, `.xlsx`, `.csv`) e logs estão listados no `.gitignore` para evitar exposição acidental de dados internos no Git.

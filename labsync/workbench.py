@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 import socket
 import tempfile
@@ -655,7 +656,9 @@ def gerar_script_bancada_ps1(server_url: str, catalogo: list[dict[str, Any]]) ->
     for idx, sw in enumerate(catalogo):
         sw_id = _ps_single_quote(sw["id"])
         nome = _ps_single_quote(sw["nome"])
-        reg = _ps_single_quote((sw.get("check_registry") or "").strip() or (sw["nome"].strip() if len(sw["nome"].strip()) >= 4 else ""))
+        custom_reg = (sw.get("check_registry") or "").strip()
+        fallback_reg = re.escape(sw["nome"].strip()) if len(sw["nome"].strip()) >= 4 else ""
+        reg = _ps_single_quote(custom_reg or fallback_reg)
         chk_path = _ps_single_quote((sw.get("check_path") or "").strip())
         if not chk_path and sw.get("fase_ps1") == "portatil":
             port = sw.get("portable") or {}
@@ -669,6 +672,7 @@ def gerar_script_bancada_ps1(server_url: str, catalogo: list[dict[str, Any]]) ->
     linhas = [
         f'$ServerUrl = "{base_url}"',
         '$ErrorActionPreference = "Continue"',
+        'try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}',
         'try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}',
         '$Host.UI.RawUI.WindowTitle = "LabSync — Bancada Conectada"',
         "",
@@ -676,7 +680,7 @@ def gerar_script_bancada_ps1(server_url: str, catalogo: list[dict[str, Any]]) ->
         '$EhAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)',
         'if (-not $EhAdmin) {',
         '    Write-Host "Solicitando permissao de Administrador para conectar na bancada..." -ForegroundColor Yellow',
-        '    $cmdElev = "irm \'$ServerUrl/bancada\' | iex"',
+        '    $cmdElev = "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; irm \'$ServerUrl/bancada\' | iex"',
         '    Start-Process -FilePath "powershell.exe" -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-NoExit", "-Command", $cmdElev) -Verb RunAs',
         '    return',
         '}',
@@ -877,7 +881,7 @@ def gerar_conectar_bancada_bat(server_url: str) -> str:
         ")",
         "",
         "echo Conectando ao LabSync em %LABSYNC_URL% ...",
-        'powershell -NoProfile -ExecutionPolicy Bypass -Command "irm \'%LABSYNC_URL%/bancada\' | iex"',
+        'powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; irm \'%LABSYNC_URL%/bancada\' | iex"',
         'if exist "%TEMP%\\_labsync_conectar_bancada.bat" del /f /q "%TEMP%\\_labsync_conectar_bancada.bat" >nul 2>&1',
         "echo.",
         "pause",

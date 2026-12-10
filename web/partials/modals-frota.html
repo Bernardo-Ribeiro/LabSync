@@ -1,0 +1,211 @@
+  <!-- Modais Laboratórios -->
+  <dialog id="modal-fleet-machine-profile" class="drawer-right">
+    <div class="row" style="justify-content:space-between; align-items:flex-start; margin-bottom:12px; gap:10px;">
+      <div style="min-width:0;">
+        <h3 style="margin:0; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <i class="fi fi-sr-computer"></i>
+          <span id="fl-mp-hostname">Máquina</span>
+          <span id="fl-mp-status"></span>
+        </h3>
+        <div class="small" id="fl-mp-chain" style="margin-top:4px;"></div>
+      </div>
+      <button type="button" class="btn-sm" onclick="document.getElementById('modal-fleet-machine-profile').close()" title="Fechar painel"><i class="fi fi-sr-cross-small"></i></button>
+    </div>
+
+    <div class="row" style="gap:6px; flex-wrap:wrap; margin-bottom:12px;">
+      <button type="button" class="btn-sm" id="fl-mp-btn-rescan" onclick="varrerMaquinaDoPerfil()"><i class="fi fi-sr-search"></i> Varrer agora</button>
+      <button type="button" class="btn-sm btn-primary" id="fl-mp-btn-install" onclick="instalarFaltantesDoPerfil()"><i class="fi fi-sr-bolt"></i> Instalar faltantes</button>
+      <button type="button" class="btn-sm" onclick="editarRegrasDoPerfil()"><i class="fi fi-sr-apps-add"></i> Regras / Exceções</button>
+      <button type="button" class="btn-sm" onclick="editarCadastroDoPerfil()"><i class="fi fi-sr-settings"></i> Editar</button>
+    </div>
+
+    <div class="drawer-body">
+      <div class="fleet-profile-meta" id="fl-mp-meta"></div>
+
+      <div class="fleet-profile-stats">
+        <div class="fleet-profile-stat"><span class="label">Esperados</span><strong id="fl-mp-st-exp" class="tabular">0</strong></div>
+        <div class="fleet-profile-stat"><span class="label">Instalados</span><strong id="fl-mp-st-inst" class="tabular" style="color:var(--green);">0</strong></div>
+        <div class="fleet-profile-stat"><span class="label">Faltando</span><strong id="fl-mp-st-miss" class="tabular" style="color:var(--amber);">0</strong></div>
+        <div class="fleet-profile-stat"><span class="label">Com erro</span><strong id="fl-mp-st-err" class="tabular" style="color:var(--red);">0</strong></div>
+      </div>
+
+      <div class="row" style="justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <div class="chips" style="margin-top:0;" id="fl-mp-filter-chips">
+          <button type="button" class="chip active" data-mp-filter="all" onclick="filtrarPerfilMaquina('all')">Todos</button>
+          <button type="button" class="chip" data-mp-filter="missing" onclick="filtrarPerfilMaquina('missing')">Faltando</button>
+          <button type="button" class="chip" data-mp-filter="installed" onclick="filtrarPerfilMaquina('installed')">Instalados</button>
+          <button type="button" class="chip" data-mp-filter="error" onclick="filtrarPerfilMaquina('error')">Com erro</button>
+        </div>
+        <input type="text" id="fl-mp-search" placeholder="Filtrar software..." oninput="renderPerfilMaquinaFrota()" style="min-width:170px; flex:1; max-width:240px; height:30px; font-size:0.8rem;" />
+      </div>
+
+      <div class="table-wrap" style="flex:1; min-height:0; max-height:none;">
+        <table>
+          <thead>
+            <tr>
+              <th><button type="button" class="th-sort sorted" data-mp-sort="nome" onclick="ordenarPerfilMaquina('nome')">Software <span class="sort-arrow">↑</span></button></th>
+              <th><button type="button" class="th-sort" data-mp-sort="origem" onclick="ordenarPerfilMaquina('origem')">Origem <span class="sort-arrow">↕</span></button></th>
+              <th style="width:110px;"><button type="button" class="th-sort" data-mp-sort="status" onclick="ordenarPerfilMaquina('status')">Status <span class="sort-arrow">↕</span></button></th>
+            </tr>
+          </thead>
+          <tbody id="fl-mp-sw-list"></tbody>
+        </table>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="modal-fleet-location" style="max-width:480px;">
+    <h3><i class="fi fi-sr-sitemap"></i> <span id="fl-loc-modal-title">Novo Local no Campus</span></h3>
+    <p class="small" style="margin:0 0 12px;">Monte a hierarquia em quantos níveis precisar (ex.: <code>Bloco A</code> → <code>2º Andar</code> → <code>Lab 204</code>). Cada nível herda os softwares de cima.</p>
+    <form onsubmit="event.preventDefault(); salvarLocalizacaoFrota();">
+      <input type="hidden" id="fl-loc-edit-id" value="" />
+      <div style="display:grid; gap:10px;">
+        <select id="fl-loc-kind">
+          <option value="category">Grupo / Prédio / Andar (agrupa outros andares ou salas)</option>
+          <option value="room">Sala / Laboratório (onde ficam os PCs)</option>
+        </select>
+        <select id="fl-loc-parent"></select>
+        <input type="text" id="fl-loc-name" placeholder="Nome (ex: 2º Andar, Bloco B ou Lab 204)" required />
+        <input type="text" id="fl-loc-desc" placeholder="Descrição (opcional)" />
+      </div>
+      <div class="row" style="justify-content:flex-end; margin-top:14px;">
+        <button type="button" onclick="document.getElementById('modal-fleet-location').close()">Cancelar</button>
+        <button type="submit" class="btn-primary"><i class="fi fi-sr-check"></i> Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="modal-fleet-move" style="max-width:440px;">
+    <h3><i class="fi fi-sr-sitemap"></i> Mover máquinas para outro local</h3>
+    <p class="small" id="fl-move-desc" style="margin:0 0 12px;">Escolha a sala ou andar de destino para as máquinas selecionadas.</p>
+    <form onsubmit="event.preventDefault(); confirmarMoverMaquinas();">
+      <select id="fl-move-target" style="width:100%;"></select>
+      <div class="row" style="justify-content:flex-end; margin-top:14px;">
+        <button type="button" onclick="document.getElementById('modal-fleet-move').close()">Cancelar</button>
+        <button type="submit" class="btn-primary"><i class="fi fi-sr-check"></i> Mover</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="modal-fleet-assign" style="max-width:560px;">
+    <h3><i class="fi fi-sr-computer"></i> <span id="fl-assign-title">Vincular máquinas a este local</span></h3>
+    <p class="small" style="margin:0 0 10px;">Selecione os computadores que pertencem a este andar ou sala. Máquinas ainda <strong>sem sala</strong> aparecem primeiro.</p>
+    <input type="text" id="fl-assign-search" placeholder="Filtrar hostname, IP ou local atual..." oninput="renderListaVincularMaquinas()" style="width:100%; margin-bottom:10px;" />
+    <div id="fl-assign-list" style="max-height:300px; overflow-y:auto; border:1px solid var(--border); border-radius:var(--radius);"></div>
+    <div class="row" style="justify-content:space-between; margin-top:14px;">
+      <span class="small tabular" id="fl-assign-count">0 selecionada(s)</span>
+      <div class="row">
+        <button type="button" onclick="document.getElementById('modal-fleet-assign').close()">Cancelar</button>
+        <button type="button" class="btn-primary" onclick="confirmarVincularMaquinasLocal()"><i class="fi fi-sr-check"></i> Vincular selecionadas</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="modal-fleet-deploy" style="max-width:680px; width:94vw;">
+    <h3><i class="fi fi-sr-bolt"></i> <span id="fl-dep-title">Implantar softwares faltantes</span></h3>
+    <div class="small" id="fl-dep-subtitle" style="margin:0 0 10px;"></div>
+    <div id="fl-dep-alert" style="margin-bottom:10px;"></div>
+    <div class="row" style="margin-bottom:10px; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+      <input type="text" id="fl-dep-search" placeholder="Filtrar software faltante..." oninput="renderListaDeployFrota()" style="flex:1; min-width:200px;" />
+      <div class="row" style="gap:6px;">
+        <button type="button" class="btn-sm" onclick="selecionarDeployFrota('available')">Marcar disponíveis</button>
+        <button type="button" class="btn-sm" onclick="selecionarDeployFrota('none')">Limpar</button>
+        <button type="button" class="btn-sm" onclick="recarregarModalDeployFrota()" title="Reverificar instaladores no Samba/pasta"><i class="fi fi-sr-refresh"></i> Reverificar</button>
+      </div>
+    </div>
+    <div id="fl-dep-list" style="max-height:340px; overflow-y:auto; border:1px solid var(--border); border-radius:var(--radius);"></div>
+    <div class="row" style="justify-content:space-between; margin-top:14px; flex-wrap:wrap; gap:8px;">
+      <span class="small tabular" id="fl-dep-count">0 selecionado(s)</span>
+      <div class="row">
+        <button type="button" onclick="document.getElementById('modal-fleet-deploy').close()">Cancelar</button>
+        <button type="button" class="btn-primary" id="fl-dep-confirm-btn" onclick="confirmarImplantacaoFrota()"><i class="fi fi-sr-bolt"></i> Iniciar implantação</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="modal-fleet-profile" style="max-width:720px;">
+    <h3><i class="fi fi-sr-apps-add"></i> <span id="fl-prof-title">Perfil de softwares</span></h3>
+    <p class="small" id="fl-prof-sub" style="margin:0 0 10px;">Defina inclusões ou exclusões para este nível. Itens em <strong>Herdar</strong> seguem automaticamente a regra dos níveis superiores.</p>
+    <div class="row" style="margin-bottom:8px; flex-wrap:wrap; gap:8px;">
+      <input type="text" id="fl-prof-search" style="flex:1; min-width:200px;" placeholder="Filtrar software..." oninput="renderListaPerfilFrota()" />
+      <span class="small tabular" id="fl-prof-count">0 efetivos</span>
+    </div>
+    <div class="row" style="margin-bottom:10px; justify-content:space-between; flex-wrap:wrap; gap:6px;">
+      <span class="small" id="fl-prof-bulk-hint">Aplicar a todos os softwares exibidos:</span>
+      <div class="row" style="gap:6px;">
+        <button type="button" class="btn-sm" onclick="aplicarRegraEmLotePerfil('inherit')">Herdar todos</button>
+        <button type="button" class="btn-sm" onclick="aplicarRegraEmLotePerfil('include')">+ Incluir todos</button>
+        <button type="button" class="btn-sm" onclick="aplicarRegraEmLotePerfil('exclude')">− Excluir todos</button>
+      </div>
+    </div>
+    <div id="fl-prof-list" style="max-height:360px; overflow-y:auto; border:1px solid var(--border); border-radius:var(--radius);"></div>
+    <div class="row" style="justify-content:flex-end; margin-top:14px;">
+      <button type="button" onclick="document.getElementById('modal-fleet-profile').close()">Cancelar</button>
+      <button type="button" class="btn-primary" onclick="salvarPerfilFrota()"><i class="fi fi-sr-check"></i> Salvar regras</button>
+    </div>
+  </dialog>
+
+  <dialog id="modal-fleet-machine" style="max-width:540px;">
+    <h3><i class="fi fi-sr-computer"></i> <span id="fl-mc-title">Cadastrar máquina nos laboratórios</span></h3>
+    <form onsubmit="event.preventDefault(); salvarMaquinaFrota();">
+      <input type="hidden" id="fl-mc-id" value="" />
+      <div style="display:grid; gap:10px;">
+        <div class="row">
+          <input type="text" id="fl-mc-host" style="flex:1;" placeholder="Hostname (ex: LAB01-PC05)" required />
+          <select id="fl-mc-loc" style="flex:1;"></select>
+        </div>
+        <div class="row">
+          <input type="text" id="fl-mc-ip" style="flex:1;" placeholder="IP LAN (ex: 192.168.10.25)" />
+          <input type="text" id="fl-mc-mac" style="flex:1;" placeholder="MAC (ex: AA:BB:CC:DD:EE:01)" />
+        </div>
+        <div class="row">
+          <input type="text" id="fl-mc-fab" style="flex:1;" placeholder="Fabricante (ex: Dell Inc.)" />
+          <input type="text" id="fl-mc-mod" style="flex:1;" placeholder="Modelo (ex: OptiPlex 7070)" />
+        </div>
+        <input type="text" id="fl-mc-notes" placeholder="Observações (patrimônio, bancada, etc.)" />
+      </div>
+      <div class="row" style="justify-content:flex-end; margin-top:14px;">
+        <button type="button" onclick="document.getElementById('modal-fleet-machine').close()">Cancelar</button>
+        <button type="submit" class="btn-primary"><i class="fi fi-sr-check"></i> Salvar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="modal-fleet-ocs" style="max-width:560px;">
+    <h3><i class="fi fi-sr-upload"></i> Importar máquinas do OCS Inventory (CSV)</h3>
+    <p class="small" style="margin:0 0 12px;">Envie um arquivo <code>.csv</code> exportado do OCS Inventory (separado por <code>;</code> ou <code>,</code>). As colunas <code>Computer/Name</code>, <code>IP</code>, <code>MAC</code>, <code>Tag</code> (cria a sala automaticamente), <code>Manufacturer</code> e <code>Model</code> são reconhecidas.</p>
+    <div style="display:grid; gap:10px;">
+      <select id="fl-ocs-parent"></select>
+      <input type="file" id="fl-ocs-file" accept=".csv,.txt" />
+    </div>
+    <div class="row" style="justify-content:flex-end; margin-top:14px;">
+      <button type="button" onclick="document.getElementById('modal-fleet-ocs').close()">Cancelar</button>
+      <button type="button" class="btn-primary" onclick="enviarImportacaoOcs()"><i class="fi fi-sr-upload"></i> Importar CSV</button>
+    </div>
+  </dialog>
+
+  <dialog id="modal-fleet-agent-kit" style="max-width:680px;">
+    <h3><i class="fi fi-sr-shield-check"></i> Kit do Serviço Windows para Imagens (200+ PCs)</h3>
+    <p class="small" style="margin:0 0 10px;">Embarque estes 2 arquivos na mesma pasta da imagem Windows: o serviço roda como <code>NT AUTHORITY\SYSTEM</code>, faz check-in único no boot com <em>jitter</em> aleatório e hash SHA256 do inventário, trava ACLs NTFS com SIDs universais, abre a porta <code id="fl-kit-port">8766</code> no Firewall <strong>somente para o IP do servidor LabSync</strong> e verifica assinatura <strong>HMAC-SHA256</strong> tanto no <code>/wake</code> quanto no <code>/bancada</code>.</p>
+    <div class="row" style="margin-bottom:10px;">
+      <button type="button" class="btn-primary" onclick="baixarKitCompletoServico()"><i class="fi fi-sr-download"></i> Baixar kit completo (.bat + .ps1)</button>
+      <button type="button" onclick="baixarArquivoKit('uninstall_bat', 'Desinstalar_Servico_LabSync.bat')"><i class="fi fi-sr-trash"></i> Baixar Desinstalador</button>
+    </div>
+    <textarea class="code-preview" id="fl-kit-preview" readonly style="height:240px;"></textarea>
+    <div class="row" style="justify-content:flex-end; margin-top:12px;">
+      <button type="button" onclick="document.getElementById('modal-fleet-agent-kit').close()">Fechar</button>
+    </div>
+  </dialog>
+
+  <dialog id="modal-fleet-auth" style="max-width:460px;">
+    <h3><i class="fi fi-sr-key"></i> Acesso do Operador TI (Laboratórios)</h3>
+    <p class="small" style="margin:0 0 12px;">Informe a <strong>senha do operador TI</strong> para gerenciar os laboratórios. A sessão vale apenas enquanto este navegador estiver aberto.<br/><span style="color:var(--text-muted);">Para definir ou trocar a senha no servidor: <code>python3 app.py --set-password</code></span></p>
+    <form onsubmit="event.preventDefault(); autenticarOperadorFrota();">
+      <input type="text" name="username" value="labsync-ti" autocomplete="username" style="display:none;" readonly />
+      <input type="password" id="fl-auth-token" name="password" style="width:100%;" placeholder="Digite a senha do operador TI" required autocomplete="current-password" />
+      <div class="row" style="justify-content:flex-end; margin-top:14px;">
+        <button type="button" onclick="document.getElementById('modal-fleet-auth').close()">Cancelar</button>
+        <button type="submit" class="btn-primary"><i class="fi fi-sr-check"></i> Entrar</button>
+      </div>
+    </form>
+  </dialog>

@@ -130,6 +130,20 @@ function conectarSSE() {
     const d = JSON.parse(e.data || "{}");
     aplicarEstadoBancada(d);
   });
+  evt.addEventListener("fleet_update", () => {
+    if (TELA_ATUAL === "frota" && typeof carregarFrota === "function") {
+      carregarFrota(false);
+    }
+    if (typeof atualizarPerfilMaquinaAberto === "function") {
+      atualizarPerfilMaquinaAberto();
+    }
+  });
+  evt.addEventListener("fleet_log", (e) => {
+    const d = JSON.parse(e.data || "{}");
+    if (d.line && typeof appendFleetLog === "function") {
+      appendFleetLog(d.line);
+    }
+  });
 }
 
 function atualizarStatusDestino(resolvido, erro) {
@@ -235,9 +249,60 @@ function resetarFiltrosTabela() {
   renderTabela();
 }
 
+let DL_SORT = { by: "", dir: "asc" };
+let MQ_SORT_DIR = "asc";
+
+function ordenarTabelaDownloads(col) {
+  if (DL_SORT.by === col) {
+    DL_SORT.dir = DL_SORT.dir === "asc" ? "desc" : "asc";
+  } else {
+    DL_SORT.by = col;
+    DL_SORT.dir = col === "progresso" ? "desc" : "asc";
+  }
+  renderTabela();
+}
+
+function atualizarCabecalhosOrdenacaoDownloads() {
+  document.querySelectorAll("button[data-dl-sort]").forEach(btn => {
+    const col = btn.dataset.dlSort;
+    const isSorted = DL_SORT.by === col;
+    btn.classList.toggle("sorted", isSorted);
+    const arrow = btn.querySelector(".sort-arrow");
+    if (arrow) arrow.textContent = isSorted ? (DL_SORT.dir === "asc" ? "↑" : "↓") : "↕";
+    const th = btn.closest("th");
+    if (th) th.setAttribute("aria-sort", isSorted ? (DL_SORT.dir === "asc" ? "ascending" : "descending") : "none");
+  });
+}
+
+function ordenarListaDownloads(lista) {
+  if (!DL_SORT.by) return lista;
+  const mul = DL_SORT.dir === "desc" ? -1 : 1;
+  const stOrder = { falha: 0, baixando: 1, resolvendo: 2, pendente: 3, manual: 4, ok: 5, existente: 6 };
+  return [...lista].sort((a, b) => {
+    const sa = ITEMS[a.id] || { status: "pendente", progress_pct: 0, filename: "" };
+    const sb = ITEMS[b.id] || { status: "pendente", progress_pct: 0, filename: "" };
+    let cmp = 0;
+    if (DL_SORT.by === "nome") {
+      cmp = (a.nome || "").localeCompare(b.nome || "", "pt-BR", { sensitivity: "base" });
+    } else if (DL_SORT.by === "categoria") {
+      cmp = (a.categoria || "").localeCompare(b.categoria || "", "pt-BR", { sensitivity: "base" })
+        || (a.fase_ps1 || "").localeCompare(b.fase_ps1 || "");
+    } else if (DL_SORT.by === "status") {
+      cmp = (stOrder[sa.status] ?? 9) - (stOrder[sb.status] ?? 9);
+    } else if (DL_SORT.by === "progresso") {
+      cmp = Number(sa.progress_pct || 0) - Number(sb.progress_pct || 0);
+    } else if (DL_SORT.by === "arquivo") {
+      cmp = (sa.filename || sa.message || "").localeCompare(sb.filename || sb.message || "", "pt-BR", { sensitivity: "base" });
+    }
+    if (cmp === 0) cmp = (a.nome || "").localeCompare(b.nome || "", "pt-BR", { sensitivity: "base" });
+    return cmp * mul;
+  });
+}
+
 function renderTabela() {
   const tbody = document.getElementById("tbody-softwares");
-  const lista = filtrarLista();
+  const lista = ordenarListaDownloads(filtrarLista());
+  atualizarCabecalhosOrdenacaoDownloads();
   if (lista.length === 0) {
     tbody.innerHTML = `
       <tr>
@@ -427,6 +492,8 @@ async function enviarAuthSmb() {
       await salvarLauncherBancadaSmb();
     } else if (acao && acao.type === "workbench_only") {
       await verificarDestino();
+    } else if (acao && acao.type === "fleet_deploy_preview" && typeof recarregarModalDeployFrota === "function") {
+      await recarregarModalDeployFrota();
     } else {
       await verificarDestino();
     }
@@ -445,6 +512,17 @@ async function encerrarSessaoSmb() {
 }
 
 async function atualizarTudo() {
+  if (TELA_ATUAL === "frota" && typeof carregarFrota === "function") {
+    const btnRefresh = document.getElementById("btn-refresh");
+    if (btnRefresh) btnRefresh.disabled = true;
+    try {
+      await carregarFrota(false);
+      toast("Lista de máquinas dos laboratórios atualizada.");
+    } finally {
+      if (btnRefresh) btnRefresh.disabled = false;
+    }
+    return;
+  }
   await verificarDestino();
   const resp = await fetch("/api/state");
   const data = await resp.json();
@@ -1003,20 +1081,82 @@ async function salvarLinkSoftware(baixarAgora) {
 // =========================================================================
 // Tela Computadores (Matriz de Modelos x Softwares)
 // =========================================================================
-function trocarTela(tela) {
-  TELA_ATUAL = tela;
-  document.getElementById("view-downloads").style.display = tela === "downloads" ? "block" : "none";
-  document.getElementById("view-maquinas").style.display = tela === "maquinas" ? "block" : "none";
-  document.getElementById("view-bancada").style.display = tela === "bancada" ? "block" : "none";
-  document.getElementById("tab-downloads").classList.toggle("active", tela === "downloads");
-  document.getElementById("tab-maquinas").classList.toggle("active", tela === "maquinas");
-  document.getElementById("tab-bancada").classList.toggle("active", tela === "bancada");
-  if (tela === "maquinas") {
+const TELA_TO_PATH = {
+  downloads: "/downloads",
+  maquinas: "/computadores",
+  bancada: "/bancada",
+  frota: "/laboratorios",
+};
+
+const PATH_TO_TELA = {
+  "/": "downloads",
+  "/index.html": "downloads",
+  "/downloads": "downloads",
+  "/computadores": "maquinas",
+  "/bancada": "bancada",
+  "/laboratorios": "frota",
+  "/frota": "frota",
+};
+
+function _telaFromPathname(pathname) {
+  const clean = (pathname || "/").replace(/\/+$/, "") || "/";
+  return PATH_TO_TELA[clean] || "downloads";
+}
+
+function trocarTela(tela, opts = {}) {
+  const destinoTela = TELA_TO_PATH[tela] ? tela : "downloads";
+  TELA_ATUAL = destinoTela;
+  if (!opts.skipHistory && window.history && typeof window.history.pushState === "function") {
+    const targetPath = TELA_TO_PATH[destinoTela];
+    if (window.location.pathname !== targetPath) {
+      if (opts.replaceHistory) {
+        window.history.replaceState({ tela: destinoTela }, "", targetPath);
+      } else {
+        window.history.pushState({ tela: destinoTela }, "", targetPath);
+      }
+    }
+  }
+  document.getElementById("view-downloads").style.display = destinoTela === "downloads" ? "block" : "none";
+  document.getElementById("view-maquinas").style.display = destinoTela === "maquinas" ? "block" : "none";
+  document.getElementById("view-bancada").style.display = destinoTela === "bancada" ? "block" : "none";
+  const vf = document.getElementById("view-frota");
+  if (vf) vf.style.display = destinoTela === "frota" ? "block" : "none";
+  const tabMap = [
+    ["tab-downloads", destinoTela === "downloads"],
+    ["tab-maquinas", destinoTela === "maquinas"],
+    ["tab-bancada", destinoTela === "bancada"],
+    ["tab-frota", destinoTela === "frota"],
+  ];
+  for (const [id, active] of tabMap) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    el.classList.toggle("active", active);
+    if (active) el.setAttribute("aria-current", "page");
+    else el.removeAttribute("aria-current");
+  }
+  const btnRefresh = document.getElementById("btn-refresh");
+  if (btnRefresh) {
+    btnRefresh.title = destinoTela === "frota"
+      ? "Atualizar máquinas dos laboratórios"
+      : "Atualizar catálogo e verificar pasta";
+  }
+  const btnNovoSw = document.getElementById("btn-novo-sw");
+  const btnGerarPs1 = document.getElementById("btn-gerar-ps1");
+  const esconderAcoesCatalogo = destinoTela === "frota";
+  if (btnNovoSw) btnNovoSw.style.display = esconderAcoesCatalogo ? "none" : "";
+  if (btnGerarPs1) btnGerarPs1.style.display = esconderAcoesCatalogo ? "none" : "";
+  if (destinoTela === "maquinas") {
     carregarMaquinas();
-  } else if (tela === "bancada") {
+  } else if (destinoTela === "bancada") {
     carregarBancada();
+  } else if (destinoTela === "frota" && typeof carregarFrota === "function") {
+    carregarFrota(true);
   }
 }
+
+window.addEventListener("popstate", () => {
+  trocarTela(_telaFromPathname(window.location.pathname), { skipHistory: true });
+});
 
 async function carregarMaquinas() {
   try {
@@ -1039,6 +1179,11 @@ function popularFiltroMaquinas() {
   if (atual === "todas" || MAQUINAS.some(m => m.id === atual)) {
     sel.value = atual;
   }
+}
+
+function alternarOrdenacaoMatrizMaquinas() {
+  MQ_SORT_DIR = MQ_SORT_DIR === "asc" ? "desc" : "asc";
+  renderMatrizMaquinas();
 }
 
 function renderMatrizMaquinas() {
@@ -1074,9 +1219,12 @@ function renderMatrizMaquinas() {
   sincronizarStatsMaquina();
 
   // Cabeçalho com progresso por máquina
+  const mqArrow = MQ_SORT_DIR === "asc" ? "↑" : "↓";
   thead.innerHTML = `
     <tr>
-      <th>Software</th>
+      <th aria-sort="${MQ_SORT_DIR === "asc" ? "ascending" : "descending"}">
+        <button type="button" class="th-sort sorted" onclick="alternarOrdenacaoMatrizMaquinas()">Software <span class="sort-arrow">${mqArrow}</span></button>
+      </th>
       ${maquinasVisiveis.map(m => {
         const inst = INSTALACOES[m.id] || {};
         const qtdOk = CATALOGO.filter(sw => (inst[sw.id] || {}).status === "instalado").length;
@@ -1104,7 +1252,7 @@ function renderMatrizMaquinas() {
     </tr>
   `;
 
-  // Filtra linhas de softwares
+  // Filtra e ordena linhas de softwares
   const swsVisiveis = CATALOGO.filter(sw => {
     if (q && !sw.nome.toLowerCase().includes(q) && !(sw.aliases || []).some(a => a.includes(q))) return false;
     if (fCat !== "todas" && sw.categoria !== fCat) return false;
@@ -1116,6 +1264,9 @@ function renderMatrizMaquinas() {
       if (fSt === "nao_instalados" && !statuses.some(s => s === "nao_instalado")) return false;
     }
     return true;
+  }).sort((a, b) => {
+    const cmp = (a.nome || "").localeCompare(b.nome || "", "pt-BR", { sensitivity: "base" });
+    return MQ_SORT_DIR === "desc" ? -cmp : cmp;
   });
 
   if (maquinasVisiveis.length === 0) {
@@ -1997,3 +2148,6 @@ async function cancelarJobBancada() {
 }
 
 carregarEstadoInicial();
+window.addEventListener("DOMContentLoaded", () => {
+  trocarTela(_telaFromPathname(window.location.pathname), { replaceHistory: true });
+});

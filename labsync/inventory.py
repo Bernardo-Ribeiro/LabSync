@@ -10,7 +10,7 @@ import re
 import time
 from typing import Any
 
-from .config import APP_CONFIG, CATALOGO_PATH, MAQUINAS_PATH, escrever_json_atomico
+from .config import APP_CONFIG, CATALOGO_EXAMPLE_PATH, CATALOGO_PATH, MAQUINAS_PATH, escrever_json_atomico
 
 logger = logging.getLogger("labsync.inventory")
 
@@ -385,7 +385,13 @@ def _slug_maquina(nome: str) -> str:
 
 
 def carregar_catalogo() -> list[dict]:
-    data = json.loads(CATALOGO_PATH.read_text(encoding="utf-8"))
+    """Carrega o catálogo local (data/catalogo_softwares.json) com fallback para o template de exemplo."""
+    origem = CATALOGO_PATH if CATALOGO_PATH.exists() else CATALOGO_EXAMPLE_PATH
+    if not origem.exists():
+        return []
+    data = json.loads(origem.read_text(encoding="utf-8"))
+    if not isinstance(data, list):
+        return []
     return sorted(data, key=lambda x: (x.get("ordem", 999), x.get("nome", "").lower()))
 
 

@@ -4,9 +4,11 @@
 
 from __future__ import annotations
 
+import atexit
 import concurrent.futures
 import fnmatch
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -22,7 +24,24 @@ from urllib.parse import unquote, urlparse
 
 from . import downloader as engine
 from . import smb_client
-from .config import APP_CONFIG, CONFIG_PADRAO, EXTENSOES_ARQUIVO
+from .config import (
+    APP_CONFIG,
+    CONFIG_PADRAO,
+    EXTENSOES_ARQUIVO,
+    FLEET_ADMIN_HASH_PATH,
+    FLEET_ADMIN_TOKEN_PATH,
+    FLEET_DB_PATH,
+    FLEET_SECRET_PATH,
+)
+from .fleet_db import FleetDB
+from .fleet_dispatcher import FleetWakeDispatcher
+from .fleet_security import (
+    AdminSessionManager,
+    NonceCache,
+    ensure_fleet_secret,
+    load_admin_password_hash,
+    verify_admin_password,
+)
 from .inventory import carregar_catalogo, carregar_maquinas, salvar_catalogo
 from .workbench import WorkbenchManager, detectar_ip_rede
 
@@ -40,11 +59,22 @@ class AppState:
         self.is_running = False
         self.cancel_requested = False
         self.logs: list[str] = []
+        self.fleet_logs: list[str] = []
         self.items: dict[str, dict] = {}
         self.subscribers: list[queue.Queue] = []
         self.smb_auth: dict | None = None
         self.server_host: str = "0.0.0.0"
         self.server_port: int = 8765
+        self.trust_proxy: bool = bool(APP_CONFIG.get("trust_proxy", False))
+        self.fleet_db = FleetDB(FLEET_DB_PATH)
+        self.fleet_secret = ensure_fleet_secret(FLEET_SECRET_PATH)
+        cfg_admin_tok = str(APP_CONFIG.get("fleet_admin_token") or "").strip()
+        self.fleet_admin_token = cfg_admin_tok if len(cfg_admin_tok) >= 16 else ensure_fleet_secret(FLEET_ADMIN_TOKEN_PATH)
+        self.fleet_admin_hash_path: Path = FLEET_ADMIN_HASH_PATH
+        self.fleet_admin_password_hash: str = str(APP_CONFIG.get("fleet_admin_password_hash") or "").strip()
+        self.fleet_admin_sessions = AdminSessionManager()
+        self.fleet_nonce_cache = NonceCache(ttl_seconds=120)
+        self.fleet_dispatcher = FleetWakeDispatcher(self.fleet_db, self.fleet_secret)
         self._init_items()
 
     def clear_smb_auth(self) -> None:
@@ -58,6 +88,33 @@ class AppState:
     def get_smb_auth(self) -> dict | None:
         with self.lock:
             return dict(self.smb_auth) if self.smb_auth else None
+
+    def _active_admin_password_hash(self) -> str:
+        if self.fleet_admin_password_hash:
+            return self.fleet_admin_password_hash
+        return load_admin_password_hash(self.fleet_admin_hash_path)
+
+    def has_admin_password(self) -> bool:
+        if self._active_admin_password_hash():
+            return True
+        env_pw = os.environ.get("LABSYNC_ADMIN_PASSWORD", "")
+        cfg_pw = str(APP_CONFIG.get("fleet_admin_password") or "")
+        return len(env_pw) >= 8 or len(cfg_pw) >= 8
+
+    def verify_admin_credential(self, credential: str) -> bool:
+        """Valida senha administrativa (hash PBKDF2) ou, na ausência dela, o token legado."""
+        if not credential:
+            return False
+        pw_hash = self._active_admin_password_hash()
+        if pw_hash:
+            return verify_admin_password(credential, pw_hash)
+        env_pw = os.environ.get("LABSYNC_ADMIN_PASSWORD", "")
+        if len(env_pw) >= 8:
+            return hmac.compare_digest(credential, env_pw)
+        cfg_pw = str(APP_CONFIG.get("fleet_admin_password") or "")
+        if len(cfg_pw) >= 8:
+            return hmac.compare_digest(credential, cfg_pw)
+        return bool(self.fleet_admin_token) and hmac.compare_digest(credential.strip(), self.fleet_admin_token)
 
     def _init_items(self) -> None:
         for sw in self.catalogo:
@@ -111,6 +168,14 @@ class AppState:
                 self.logs = self.logs[-350:]
         self.emit("log", {"line": linha})
 
+    def fleet_log(self, texto: str) -> None:
+        linha = f"[{time.strftime('%H:%M:%S')}] {texto}"
+        with self.lock:
+            self.fleet_logs.append(linha)
+            if len(self.fleet_logs) > 250:
+                self.fleet_logs = self.fleet_logs[-250:]
+        self.emit("fleet_log", {"line": linha})
+
     def update_item(self, sw_id: str, **kwargs) -> None:
         with self.lock:
             st = self.items.setdefault(sw_id, {"id": sw_id})
@@ -156,6 +221,7 @@ class AppState:
 
 
 STATE = AppState()
+atexit.register(STATE.fleet_db.close)
 WORKBENCH = WorkbenchManager()
 
 

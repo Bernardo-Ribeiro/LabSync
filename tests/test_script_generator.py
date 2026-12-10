@@ -60,6 +60,23 @@ class TestScriptGenerator(unittest.TestCase):
         self.assertNotIn('"CLI Tool"', fase4)
         self.assertIn('"GUI App"', fase4)
 
+    def test_ps1_item_unico_usa_hashtable_sem_achatar_array(self) -> None:
+        itens = [
+            {
+                "id": "obs_studio",
+                "nome": "OBS Studio",
+                "fase_ps1": "silencioso",
+                "padrao_arquivo": "*OBS*.exe",
+                "args_ps1": "AUTO",
+                "check_path": r"C:\Program Files\obs-studio\bin\64bit\obs64.exe",
+            }
+        ]
+        ps1 = gerar_script_ps1(itens, "smb://192.168.0.10/Softwares/Instaladores", nome_perfil="unico")
+        self.assertIn('@{ id = "obs_studio"; nome = "OBS Studio"', ps1)
+        self.assertIn("-SoftwareId $item.id -Nome $item.nome", ps1)
+        self.assertIn('@{ nome = "OBS Studio"; exe =', ps1)
+        self.assertNotIn("$item[0]", ps1)
+
     def test_bat_launcher_uac_e_smb(self) -> None:
         bat = gerar_launcher_bat(
             "instalar_softwares_lab_padrao.ps1",

@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import queue
@@ -18,7 +19,9 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import smb_client, software_discovery
-from .config import APP_CONFIG, MAX_UPLOAD_BYTES, OUTPUT_DIR, STATIC_DIR
+from .config import APP_CONFIG, BASE_DIR, FLEET_ADMIN_TOKEN_PATH, MAX_UPLOAD_BYTES, OUTPUT_DIR, STATIC_DIR
+from .fleet_api import handle_fleet_get, handle_fleet_post
+from .fleet_security import is_loopback_ip, sign_payload, validate_server_url
 from .inventory import (
     _slug_maquina,
     aplicar_relatorio_maquina,
@@ -46,18 +49,50 @@ from .workbench import (
 logger = logging.getLogger("labsync.server")
 
 
+_HTML_INCLUDE_RE = re.compile(r"<!--\s*@include\s+([a-zA-Z0-9_./-]+)\s*-->")
+
+
+def _render_html_with_partials(html_file: Path, static_root: Path) -> bytes:
+    """Resolve diretivas <!-- @include partials/... --> dentro de STATIC_DIR sem dependências externas."""
+    raw = html_file.read_text(encoding="utf-8")
+
+    def _replace(match: re.Match[str]) -> str:
+        rel = match.group(1).strip()
+        target = (static_root / rel).resolve()
+        if not target.is_relative_to(static_root) or not target.is_file():
+            logger.warning("Partial HTML não encontrado ou inválido: %s", rel)
+            return ""
+        return target.read_text(encoding="utf-8")
+
+    return _HTML_INCLUDE_RE.sub(_replace, raw).encode("utf-8")
+
+
 class RequestHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, format: str, *args) -> None:
         return
 
-    def _send_json(self, data: dict | list, status: int = HTTPStatus.OK) -> None:
+    def _send_security_headers(self) -> None:
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+
+    def _send_json(
+        self,
+        data: dict | list,
+        status: int = HTTPStatus.OK,
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
+        self._send_security_headers()
         self.end_headers()
         self.wfile.write(body)
 
@@ -76,7 +111,14 @@ class RequestHandler(BaseHTTPRequestHandler):
         raw = self._read_body()
         return json.loads(raw.decode("utf-8")) if raw else {}
 
-    def _send_text(self, text: str, content_type: str = "text/plain; charset=utf-8", status: int = HTTPStatus.OK, download_name: str = "") -> None:
+    def _send_text(
+        self,
+        text: str,
+        content_type: str = "text/plain; charset=utf-8",
+        status: int = HTTPStatus.OK,
+        download_name: str = "",
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
         body = text.encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", content_type)
@@ -85,23 +127,62 @@ class RequestHandler(BaseHTTPRequestHandler):
         if download_name:
             safe_name = download_name.replace('"', "").replace("\r", "").replace("\n", "")
             self.send_header("Content-Disposition", f'attachment; filename="{safe_name}"')
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, v)
+        self._send_security_headers()
         self.end_headers()
         self.wfile.write(body)
+
+    def _is_trusted_proxy_request(self) -> bool:
+        if not STATE.trust_proxy:
+            return False
+        peer_ip = (self.client_address[0] if self.client_address else "") or ""
+        return is_loopback_ip(peer_ip)
+
+    def _client_ip(self) -> str:
+        peer_ip = (self.client_address[0] if self.client_address else "") or ""
+        if self._is_trusted_proxy_request():
+            xff = (self.headers.get("X-Forwarded-For") or "").strip()
+            if xff:
+                # Usa o último IP anexado pelo proxy reverso local (imune a X-Forwarded-For forjado pelo cliente)
+                candidate = xff.split(",")[-1].strip()
+                if candidate.startswith("::ffff:"):
+                    candidate = candidate[7:]
+                try:
+                    return str(ipaddress.ip_address(candidate))
+                except ValueError:
+                    pass
+        return peer_ip
+
+    def _request_scheme(self) -> str:
+        if self._is_trusted_proxy_request():
+            xfp = (self.headers.get("X-Forwarded-Proto") or "").strip().lower()
+            if xfp:
+                proto = xfp.split(",")[-1].strip()
+                if proto in ("http", "https"):
+                    return proto
+        return "http"
 
     def _server_base_url(self) -> str:
         cfg_url = str(APP_CONFIG.get("server_url") or "").strip().rstrip("/")
         if cfg_url:
-            return cfg_url
+            ok_cfg, clean_cfg = validate_server_url(cfg_url)
+            if ok_cfg:
+                return clean_cfg
         host_hdr = (self.headers.get("Host") or "").strip()
         if host_hdr and not host_hdr.startswith(("127.0.0.1", "localhost", "[::1]")):
-            return f"http://{host_hdr}"
+            scheme = self._request_scheme()
+            ok_hdr, clean_hdr = validate_server_url(f"{scheme}://{host_hdr}")
+            if ok_hdr:
+                return clean_hdr
         lan_ip = detectar_ip_rede()
         return f"http://{lan_ip}:{STATE.server_port}"
 
     def _workbench_snapshot_payload(self) -> dict[str, Any]:
         snap = WORKBENCH.snapshot()
         lan_ip = detectar_ip_rede()
-        is_exposed = STATE.server_host not in ("127.0.0.1", "localhost", "::1")
+        is_exposed = STATE.trust_proxy or STATE.server_host not in ("127.0.0.1", "localhost", "::1")
         snap["server_url"] = self._server_base_url()
         snap["lan_ip"] = lan_ip
         snap["port"] = STATE.server_port
@@ -112,11 +193,35 @@ class RequestHandler(BaseHTTPRequestHandler):
     def _emit_workbench(self) -> None:
         STATE.emit("workbench_update", self._workbench_snapshot_payload())
 
+    def _send_static_file(self, filename: str, content_type: str) -> None:
+        static_root = STATIC_DIR.resolve()
+        static_file = (static_root / filename).resolve()
+        if not static_file.is_relative_to(static_root) or not static_file.exists():
+            self.send_error(HTTPStatus.NOT_FOUND, f"{filename} não encontrado")
+            return
+        body = (
+            _render_html_with_partials(static_file, static_root)
+            if content_type.startswith("text/html")
+            else static_file.read_bytes()
+        )
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self._send_security_headers()
+        self.end_headers()
+        self.wfile.write(body)
+
     STATIC_ROUTES: dict[str, tuple[str, str]] = {
         "/": ("index.html", "text/html; charset=utf-8"),
         "/index.html": ("index.html", "text/html; charset=utf-8"),
+        "/downloads": ("index.html", "text/html; charset=utf-8"),
+        "/computadores": ("index.html", "text/html; charset=utf-8"),
+        "/laboratorios": ("index.html", "text/html; charset=utf-8"),
+        "/frota": ("index.html", "text/html; charset=utf-8"),
         "/styles.css": ("styles.css", "text/css; charset=utf-8"),
         "/app.js": ("app.js", "application/javascript; charset=utf-8"),
+        "/fleet.js": ("fleet.js", "application/javascript; charset=utf-8"),
         "/favicon.svg": ("favicon.svg", "image/svg+xml"),
         "/assets/labsync-icon.svg": ("assets/labsync-icon.svg", "image/svg+xml"),
         "/assets/labsync-icon-dark.svg": ("assets/labsync-icon-dark.svg", "image/svg+xml"),
@@ -130,16 +235,21 @@ class RequestHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         if parsed.path in self.STATIC_ROUTES:
             filename, content_type = self.STATIC_ROUTES[parsed.path]
-            static_root = STATIC_DIR.resolve()
-            static_file = (static_root / filename).resolve()
-            if not static_file.is_relative_to(static_root) or not static_file.exists():
-                self.send_error(HTTPStatus.NOT_FOUND, f"{filename} não encontrado")
+            self._send_static_file(filename, content_type)
+            return
+
+        if parsed.path in ("/manual", "/docs/manual-labsync.html"):
+            docs_root = (BASE_DIR / "docs").resolve()
+            manual_file = (docs_root / "manual-labsync.html").resolve()
+            if not manual_file.is_relative_to(docs_root) or not manual_file.is_file():
+                self.send_error(HTTPStatus.NOT_FOUND, "Manual não encontrado")
                 return
-            body = static_file.read_bytes()
+            body = manual_file.read_bytes()
             self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-cache")
+            self._send_security_headers()
             self.end_headers()
             self.wfile.write(body)
             return
@@ -157,10 +267,19 @@ class RequestHandler(BaseHTTPRequestHandler):
             return
 
         if parsed.path in ("/bancada", "/api/workbench/script.ps1"):
+            accept_hdr = (self.headers.get("Accept") or "").lower()
+            if parsed.path == "/bancada" and "text/html" in accept_hdr:
+                self._send_static_file("index.html", "text/html; charset=utf-8")
+                return
             with STATE.lock:
                 catalogo_copy = list(STATE.catalogo)
             ps1 = gerar_script_bancada_ps1(self._server_base_url(), catalogo_copy)
-            self._send_text(ps1, content_type="text/plain; charset=utf-8")
+            sig_headers = sign_payload(
+                STATE.fleet_secret,
+                ps1.encode("utf-8"),
+                context="server->agent:GET:/bancada",
+            )
+            self._send_text(ps1, content_type="text/plain; charset=utf-8", extra_headers=sig_headers)
             return
 
         if parsed.path == "/api/workbench/launcher.bat":
@@ -241,8 +360,10 @@ class RequestHandler(BaseHTTPRequestHandler):
         if parsed.path == "/api/events":
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Cache-Control", "no-cache, no-transform")
             self.send_header("Connection", "keep-alive")
+            self.send_header("X-Accel-Buffering", "no")
+            self._send_security_headers()
             self.end_headers()
             q = STATE.subscribe()
             try:
@@ -262,10 +383,16 @@ class RequestHandler(BaseHTTPRequestHandler):
                 STATE.unsubscribe(q)
             return
 
+        if handle_fleet_get(self, parsed):
+            return
+
         self.send_error(HTTPStatus.NOT_FOUND)
 
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
+
+        if handle_fleet_post(self, parsed):
+            return
 
         if parsed.path == "/api/scan":
             data = self._read_json()
@@ -808,7 +935,7 @@ class RequestHandler(BaseHTTPRequestHandler):
 
         if parsed.path == "/api/workbench/register":
             data = self._read_json()
-            client_ip = self.client_address[0] if self.client_address else ""
+            client_ip = self._client_ip()
             with STATE.lock:
                 sess = WORKBENCH.register_session(data, client_ip, STATE.maquinas_data, STATE.catalogo)
                 if sess.get("machine_id") and sess.get("installed_ids"):
@@ -823,6 +950,18 @@ class RequestHandler(BaseHTTPRequestHandler):
                 f"Bancada conectada: {sess['hostname']} ({client_ip}) — {sess['machine_name']} "
                 f"({len(sess['installed_ids'])} software(s) já detectados)."
             )
+            synced = STATE.fleet_db.sync_inventory_from_workbench(
+                sess.get("hostname", ""),
+                sess.get("installed_ids") or [],
+                detected_map=data.get("detected") if isinstance(data.get("detected"), dict) else None,
+                ip_address=client_ip,
+            )
+            if synced:
+                STATE.fleet_log(
+                    f"[Bancada → Laboratórios] {synced['hostname']} ({client_ip}): "
+                    f"{synced['installed_count']} software(s) sincronizado(s)."
+                )
+                STATE.emit("fleet_update", {"event": "workbench_sync", "machine_id": synced["machine_id"]})
             if mq_payload:
                 STATE.emit("machine_update", mq_payload)
             self._emit_workbench()
@@ -845,6 +984,17 @@ class RequestHandler(BaseHTTPRequestHandler):
                     "instalacoes": STATE.maquinas_data["instalacoes"],
                 }
             STATE.log(f"Bancada [{sess['hostname']}] scan atualizado: {len(sess['installed_ids'])} software(s) instalados.")
+            synced = STATE.fleet_db.sync_inventory_from_workbench(
+                sess.get("hostname", ""),
+                sess.get("installed_ids") or [],
+                detected_map=data.get("detected") if isinstance(data.get("detected"), dict) else None,
+            )
+            if synced:
+                STATE.fleet_log(
+                    f"[Bancada → Laboratórios] {synced['hostname']}: "
+                    f"inventário atualizado ({synced['installed_count']} software(s))."
+                )
+                STATE.emit("fleet_update", {"event": "workbench_sync", "machine_id": synced["machine_id"]})
             STATE.emit("machine_update", mq_payload)
             self._emit_workbench()
             self._send_json({"ok": True, "session": sess})
@@ -1104,23 +1254,37 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.send_error(HTTPStatus.NOT_FOUND)
 
 
-def run_server(host: str = "0.0.0.0", port: int = 8765, open_browser: bool = True) -> None:
+def run_server(
+    host: str = "0.0.0.0",
+    port: int = 8765,
+    open_browser: bool = True,
+    trust_proxy: bool | None = None,
+) -> None:
     """Inicia o servidor HTTP local/LAN com suporte a múltiplas threads e encerramento limpo."""
     STATIC_DIR.mkdir(parents=True, exist_ok=True)
     STATE.server_host = host
     STATE.server_port = port
+    if trust_proxy is not None:
+        STATE.trust_proxy = bool(trust_proxy)
     server = ThreadingHTTPServer((host, port), RequestHandler)
     local_host = "127.0.0.1" if host in ("0.0.0.0", "", "::") else host
     local_url = f"http://{local_host}:{port}"
     lan_ip = detectar_ip_rede()
     lan_url = f"http://{lan_ip}:{port}"
-    logger.info("Interface Web iniciada em %s (rede: %s)", local_url, lan_url)
+    logger.info("Interface Web iniciada em %s (rede: %s, trust_proxy=%s)", local_url, lan_url, STATE.trust_proxy)
     print(f"Interface Web local:        {local_url}")
-    if host in ("0.0.0.0", "", "::"):
+    if STATE.trust_proxy:
+        cfg_url = str(APP_CONFIG.get("server_url") or "").strip().rstrip("/")
+        print(f"Modo Proxy Reverso:         ATIVO (X-Forwarded-For/Proto confiáveis de localhost)")
+        if cfg_url:
+            print(f"URL externa (Apache):       {cfg_url}")
+        print(f"Token Admin TI (Laboratórios): {FLEET_ADMIN_TOKEN_PATH} (obrigatório em todas as sessões)")
+    elif host in ("0.0.0.0", "", "::"):
         print(f"Acesso na rede (Bancada):   {lan_url}")
         print(f"Comando no PC da bancada:   irm {lan_url}/bancada | iex")
+        print(f"Token Admin TI (Laboratórios): {FLEET_ADMIN_TOKEN_PATH} (exigido fora de localhost)")
     else:
-        print("Aviso: servidor escutando apenas localmente. Use --host 0.0.0.0 para conectar PCs da bancada.")
+        print("Aviso: servidor escutando apenas localmente. Use --host 0.0.0.0 ou --trust-proxy atrás do Apache.")
     print("Pressione Ctrl+C para encerrar.")
     if open_browser:
         threading.Timer(0.6, lambda: webbrowser.open(local_url)).start()
@@ -1131,4 +1295,5 @@ def run_server(host: str = "0.0.0.0", port: int = 8765, open_browser: bool = Tru
     finally:
         STATE.clear_smb_auth()
         WORKBENCH.cleanup()
+        STATE.fleet_db.close()
         server.server_close()

@@ -19,6 +19,11 @@ logger = logging.getLogger("labsync.config")
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 CATALOGO_PATH = DATA_DIR / "catalogo_softwares.json"
+CATALOGO_EXAMPLE_PATH = DATA_DIR / "catalogo_softwares.example.json"
+FLEET_DB_PATH = DATA_DIR / "fleet.db"
+FLEET_SECRET_PATH = DATA_DIR / "fleet.secret"
+FLEET_ADMIN_TOKEN_PATH = DATA_DIR / "fleet_admin.token"
+FLEET_ADMIN_HASH_PATH = DATA_DIR / "fleet_admin.hash"
 MAQUINAS_PATH = BASE_DIR / "maquinas_status.json"
 CONFIG_LOCAL_PATH = BASE_DIR / "config.local.json"
 CONFIG_EXAMPLE_PATH = BASE_DIR / "config.example.json"
@@ -39,6 +44,9 @@ class AppConfig:
     log_dir_windows: str = r"C:\Logs_Softwares"
     default_profile: str = "lab_padrao"
     default_machines: tuple[str, ...] = field(default_factory=tuple)
+    server_url: str = ""
+    server_ip: str = ""
+    trust_proxy: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -48,6 +56,9 @@ class AppConfig:
             "log_dir_windows": self.log_dir_windows,
             "default_profile": self.default_profile,
             "default_machines": list(self.default_machines),
+            "server_url": self.server_url,
+            "server_ip": self.server_ip,
+            "trust_proxy": self.trust_proxy,
         }
 
 
@@ -71,6 +82,20 @@ def carregar_config() -> dict[str, Any]:
     env_dest = os.environ.get("SMB_DESTINO_PADRAO", "").strip()
     if env_dest:
         cfg["default_destino"] = env_dest
+
+    env_url = os.environ.get("LABSYNC_SERVER_URL", "").strip()
+    if env_url:
+        cfg["server_url"] = env_url
+
+    env_ip = os.environ.get("LABSYNC_SERVER_IP", "").strip()
+    if env_ip:
+        cfg["server_ip"] = env_ip
+
+    env_proxy = os.environ.get("LABSYNC_TRUST_PROXY", "").strip().lower()
+    if env_proxy in ("1", "true", "yes", "on"):
+        cfg["trust_proxy"] = True
+    elif env_proxy in ("0", "false", "no", "off"):
+        cfg["trust_proxy"] = False
     return cfg
 
 
@@ -86,6 +111,9 @@ def carregar_app_config() -> AppConfig:
         log_dir_windows=str(raw.get("log_dir_windows") or CONFIG_PADRAO["log_dir_windows"]),
         default_profile=str(raw.get("default_profile") or CONFIG_PADRAO["default_profile"]),
         default_machines=maquinas,
+        server_url=str(raw.get("server_url") or "").strip(),
+        server_ip=str(raw.get("server_ip") or "").strip(),
+        trust_proxy=bool(raw.get("trust_proxy", False)),
     )
 
 
