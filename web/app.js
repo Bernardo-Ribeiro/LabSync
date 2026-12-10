@@ -354,9 +354,10 @@ function criarLinhaHtml(sw) {
       </td>
       <td>
         <div class="row" style="gap:6px;">
-          <button class="btn-sm" onclick="baixarUm('${sw.id}')" title="Baixar apenas este"><i class="fi fi-sr-download"></i></button>
-          <button class="btn-sm" onclick="abrirModalLink('${sw.id}')" title="Informar ou editar link de download"><i class="fi fi-sr-link-alt"></i></button>
-          <button class="btn-sm" onclick="abrirModalEditarSoftware('${sw.id}')" title="Editar comandos silenciosos, detecção e fonte"><i class="fi fi-sr-settings"></i></button>
+          <button type="button" class="btn-sm" onclick="baixarUm('${sw.id}')" title="Baixar apenas este"><i class="fi fi-sr-download" aria-hidden="true"></i></button>
+          <button type="button" class="btn-sm" onclick="selecionarArquivoUploadSoftware('${sw.id}')" title="Enviar arquivo local (.rar/.zip/.7z/.exe/.msi) para o Samba e registrar como instalador/portátil"><i class="fi fi-sr-upload" aria-hidden="true"></i></button>
+          <button type="button" class="btn-sm" onclick="abrirModalLink('${sw.id}')" title="Informar ou editar link de download"><i class="fi fi-sr-link-alt" aria-hidden="true"></i></button>
+          <button type="button" class="btn-sm" onclick="abrirModalEditarSoftware('${sw.id}')" title="Editar comandos silenciosos, detecção e fonte"><i class="fi fi-sr-settings" aria-hidden="true"></i></button>
         </div>
       </td>
     </tr>
@@ -494,6 +495,8 @@ async function enviarAuthSmb() {
       await verificarDestino();
     } else if (acao && acao.type === "fleet_deploy_preview" && typeof recarregarModalDeployFrota === "function") {
       await recarregarModalDeployFrota();
+    } else if (acao && acao.type === "upload_installer") {
+      await enviarArquivoSoftware(acao.swId, acao.file);
     } else {
       await verificarDestino();
     }
@@ -790,9 +793,55 @@ function copiarComandoPs1() {
 
 // Modal Novo Software + Descoberta Automática
 let DISCOVER_CANDIDATES = [];
+let DISCOVER_ORIGINAL_STATE = null;
+let DISCOVER_DISMISSED = false;
+
+function _capturarEstadoFormularioNovo() {
+  return {
+    winget_id: document.getElementById("novo-winget").value,
+    url_fallback: document.getElementById("novo-url").value,
+    padrao_arquivo: document.getElementById("novo-padrao").value,
+    fase_ps1: document.getElementById("novo-fase").value,
+    args_ps1: document.getElementById("novo-args").value,
+    check_registry: document.getElementById("novo-check-reg").value,
+    nota: document.getElementById("novo-nota").value,
+  };
+}
+
+function descartarFontesDescobertas() {
+  if (DISCOVER_ORIGINAL_STATE) {
+    document.getElementById("novo-winget").value = DISCOVER_ORIGINAL_STATE.winget_id;
+    document.getElementById("novo-url").value = DISCOVER_ORIGINAL_STATE.url_fallback;
+    document.getElementById("novo-padrao").value = DISCOVER_ORIGINAL_STATE.padrao_arquivo;
+    document.getElementById("novo-fase").value = DISCOVER_ORIGINAL_STATE.fase_ps1;
+    document.getElementById("novo-args").value = DISCOVER_ORIGINAL_STATE.args_ps1;
+    document.getElementById("novo-check-reg").value = DISCOVER_ORIGINAL_STATE.check_registry;
+    document.getElementById("novo-nota").value = DISCOVER_ORIGINAL_STATE.nota;
+  } else {
+    document.getElementById("novo-winget").value = "";
+    document.getElementById("novo-padrao").value = "";
+    document.getElementById("novo-args").value = "AUTO";
+    document.getElementById("novo-fase").value = "silencioso";
+    document.getElementById("novo-check-reg").value = "";
+    document.getElementById("novo-nota").value = "";
+  }
+  DISCOVER_CANDIDATES = [];
+  DISCOVER_DISMISSED = true;
+  document.getElementById("discover-box").style.display = "none";
+  document.getElementById("discover-list").innerHTML = "";
+  const clearBtn = document.getElementById("btn-discover-clear");
+  if (clearBtn) clearBtn.style.display = "none";
+  const urlEl = document.getElementById("novo-url");
+  if (urlEl) {
+    urlEl.focus();
+    urlEl.select();
+  }
+}
 
 function abrirModalNovo(nomePref = "", urlPref = "") {
   DISCOVER_CANDIDATES = [];
+  DISCOVER_ORIGINAL_STATE = null;
+  DISCOVER_DISMISSED = false;
   document.getElementById("novo-edit-id").value = "";
   document.getElementById("novo-modal-title").textContent = "Adicionar software ao catálogo";
   document.getElementById("novo-modal-icon").className = "fi fi-sr-plus";
@@ -811,6 +860,9 @@ function abrirModalNovo(nomePref = "", urlPref = "") {
   document.getElementById("novo-nota").value = "";
   document.getElementById("discover-box").style.display = "none";
   document.getElementById("discover-list").innerHTML = "";
+  const clearBtn = document.getElementById("btn-discover-clear");
+  if (clearBtn) clearBtn.style.display = "none";
+  DISCOVER_ORIGINAL_STATE = _capturarEstadoFormularioNovo();
   document.getElementById("modal-novo").showModal();
   if (nomePref) {
     detectarFontesNovo();
@@ -841,6 +893,9 @@ function abrirModalEditarSoftware(swId) {
   document.getElementById("novo-nota").value = sw.nota || "";
   document.getElementById("discover-box").style.display = "none";
   document.getElementById("discover-list").innerHTML = "";
+  const clearBtn = document.getElementById("btn-discover-clear");
+  if (clearBtn) clearBtn.style.display = "none";
+  DISCOVER_ORIGINAL_STATE = _capturarEstadoFormularioNovo();
   document.getElementById("modal-novo").showModal();
 }
 
@@ -890,8 +945,13 @@ async function detectarFontesNovo() {
   const btn = document.getElementById("btn-detectar-novo");
   const box = document.getElementById("discover-box");
   const status = document.getElementById("discover-status");
+  const clearBtn = document.getElementById("btn-discover-clear");
+  if (!DISCOVER_CANDIDATES.length) {
+    DISCOVER_ORIGINAL_STATE = _capturarEstadoFormularioNovo();
+  }
   btn.disabled = true;
   box.style.display = "block";
+  if (clearBtn) clearBtn.style.display = "none";
   status.textContent = `Buscando repositórios Winget e GitHub para "${nome}"...`;
   document.getElementById("discover-list").innerHTML = "";
   try {
@@ -905,6 +965,13 @@ async function detectarFontesNovo() {
     if (DISCOVER_CANDIDATES.length === 0) {
       status.textContent = "Nenhuma fonte automática encontrada. Você pode informar a URL manualmente ou salvar como manual.";
       return;
+    }
+    const temLinkOrig = !!(DISCOVER_ORIGINAL_STATE && DISCOVER_ORIGINAL_STATE.url_fallback);
+    if (clearBtn) {
+      clearBtn.innerHTML = temLinkOrig
+        ? '<i class="fi fi-sr-undo" aria-hidden="true"></i> Usar link da planilha'
+        : '<i class="fi fi-sr-cross-small" aria-hidden="true"></i> Usar link manual';
+      clearBtn.style.display = "inline-flex";
     }
     status.textContent = `${DISCOVER_CANDIDATES.length} fonte(s) encontrada(s). A melhor opção foi preenchida automaticamente:`;
     aplicarCandidatoDescoberto(0);
@@ -933,7 +1000,7 @@ async function salvarNovoSoftware() {
       shortcut_path: document.getElementById("novo-shortcut-path").value.trim(),
       create_shortcut: document.getElementById("novo-create-shortcut").checked,
       nota: document.getElementById("novo-nota").value.trim(),
-      auto_discover: !editId,
+      auto_discover: !editId && !DISCOVER_DISMISSED && document.getElementById("novo-fase").value !== "manual",
     };
     const endpoint = editId ? "/api/catalog/update" : "/api/catalog/add";
     const resp = await fetch(endpoint, {
@@ -994,6 +1061,61 @@ async function excluirSoftwareEditado() {
   renderMatrizMaquinas();
   document.getElementById("modal-novo").close();
   toast(`"${nome}" removido do catálogo`, "fi-sr-trash");
+}
+
+let UPLOAD_SW_TARGET_ID = null;
+
+function selecionarArquivoUploadSoftware(swId) {
+  const inp = document.getElementById("sw-upload-input");
+  if (!inp) return;
+  UPLOAD_SW_TARGET_ID = swId;
+  inp.value = "";
+  inp.onchange = async () => {
+    const file = inp.files && inp.files[0];
+    if (!file || !UPLOAD_SW_TARGET_ID) return;
+    const targetId = UPLOAD_SW_TARGET_ID;
+    UPLOAD_SW_TARGET_ID = null;
+    await enviarArquivoSoftware(targetId, file);
+  };
+  inp.click();
+}
+
+async function enviarArquivoSoftware(swId, file) {
+  const sw = CATALOGO.find((x) => x.id === swId);
+  const nomeSw = sw ? sw.nome : swId;
+  const destino = document.getElementById("destino-input")?.value.trim() || "";
+  const force = document.getElementById("chk-forcar")?.checked ? "1" : "0";
+  toast(`Enviando "${file.name}" para ${nomeSw}...`, "fi-sr-upload");
+  try {
+    const resp = await fetch("/api/catalog/upload-installer", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-Software-Id": swId,
+        "X-Filename": encodeURIComponent(file.name),
+        "X-Destino": encodeURIComponent(destino),
+        "X-Force": force,
+        "X-As-Portable": "1",
+      },
+      body: file,
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (data.needs_auth) {
+      abrirModalSmbAuth({ type: "upload_installer", swId, file }, data.error || "");
+      return;
+    }
+    if (!resp.ok || !data.ok) {
+      toast(data.error || "Erro ao enviar arquivo.", "fi-sr-exclamation");
+      return;
+    }
+    if (Array.isArray(data.catalogo)) {
+      CATALOGO = data.catalogo;
+    }
+    toast(`"${data.filename}" enviado e registrado em ${nomeSw}!`, "fi-sr-check");
+    renderTabela();
+  } catch (e) {
+    toast("Falha de comunicação ao enviar o arquivo.", "fi-sr-exclamation");
+  }
 }
 
 function abrirModalLink(swId) {

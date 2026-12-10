@@ -670,7 +670,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                         sw["winget_id"] = (data.get("winget_id") or "").strip()
                         sw["url_fallback"] = (data.get("url_fallback") or "").strip()
                         sw["fase_ps1"] = (data.get("fase_ps1") or sw.get("fase_ps1") or "silencioso").strip()
-                        sw["padrao_arquivo"] = (data.get("padrao_arquivo") or sw.get("padrao_arquivo") or "").strip()
+                        if "padrao_arquivo" in data:
+                            sw["padrao_arquivo"] = (data.get("padrao_arquivo") or "").strip()
                         args_in = (data.get("args_ps1") or "").strip()
                         sw["args_ps1"] = args_in if args_in else ("" if sw["fase_ps1"] in ("portatil", "manual") else "AUTO")
                         sw["nota"] = (data.get("nota") or "").strip()
@@ -757,6 +758,136 @@ class RequestHandler(BaseHTTPRequestHandler):
             )
             STATE.log(f"[{alvo['nome']}] Link de download salvo no catálogo: {url}")
             self._send_json({"ok": True, "item": alvo, "catalogo": STATE.catalogo})
+            return
+
+        if parsed.path == "/api/catalog/upload-installer":
+            import shutil
+            import tempfile
+            from .config import EXTENSOES_ARQUIVO
+
+            sw_id = (self.headers.get("X-Software-Id") or "").strip()
+            raw_fname = unquote((self.headers.get("X-Filename") or "").strip())
+            filename = Path(raw_fname).name.strip()
+            destino = unquote((self.headers.get("X-Destino") or "").strip()) or STATE.destino
+            force = (self.headers.get("X-Force") or "").strip() in ("1", "true", "yes")
+            as_portable = (self.headers.get("X-As-Portable") or "1").strip().lower() not in ("0", "false", "no")
+
+            if not sw_id or not filename:
+                self._send_json({"ok": False, "error": "Informe o software e o arquivo a enviar."}, HTTPStatus.BAD_REQUEST)
+                return
+            ext = Path(filename).suffix.lower()
+            if ext not in EXTENSOES_ARQUIVO:
+                self._send_json(
+                    {"ok": False, "error": f"Extensão '{ext or '(sem extensão)'}' não suportada. Use: {', '.join(EXTENSOES_ARQUIVO)}."},
+                    HTTPStatus.BAD_REQUEST,
+                )
+                return
+
+            with STATE.lock:
+                alvo = next((sw for sw in STATE.catalogo if sw["id"] == sw_id), None)
+            if not alvo:
+                self._send_json({"ok": False, "error": "Software não encontrado no catálogo."}, HTTPStatus.NOT_FOUND)
+                return
+
+            smb_info = smb_client.parse_smb_url(destino)
+            creds = STATE.get_smb_auth() if smb_info else None
+            if smb_info and not creds:
+                self._send_json(
+                    {"ok": False, "needs_auth": True, "error": "Autentique-se no Samba antes de enviar o arquivo."},
+                    HTTPStatus.UNAUTHORIZED,
+                )
+                return
+
+            try:
+                content_len = int(self.headers.get("Content-Length") or "0")
+            except ValueError:
+                self._send_json({"ok": False, "error": "Cabeçalho Content-Length inválido."}, HTTPStatus.BAD_REQUEST)
+                return
+            max_installer_bytes = 512 * 1024 * 1024
+            if content_len <= 0 or content_len > max_installer_bytes:
+                self._send_json(
+                    {"ok": False, "error": "Arquivo vazio ou maior que o limite de 512 MB."},
+                    HTTPStatus.REQUEST_ENTITY_TOO_LARGE if content_len > max_installer_bytes else HTTPStatus.BAD_REQUEST,
+                )
+                return
+
+            tmp_path = None
+            try:
+                with tempfile.NamedTemporaryFile(prefix="labsync_up_", suffix=ext, delete=False) as tf:
+                    tmp_path = Path(tf.name)
+                    remaining = content_len
+                    while remaining > 0:
+                        chunk = self.rfile.read(min(256 * 1024, remaining))
+                        if not chunk:
+                            break
+                        tf.write(chunk)
+                        remaining -= len(chunk)
+
+                size_bytes = tmp_path.stat().st_size
+                if smb_info:
+                    host, share, subpath = smb_info
+                    ok_up, err_up = smb_client.upload_file(
+                        host, share, subpath, creds, tmp_path, filename, overwrite=force
+                    )
+                    if not ok_up:
+                        needs_auth = smb_client.is_auth_error(err_up)
+                        self._send_json(
+                            {"ok": False, "needs_auth": needs_auth, "error": err_up},
+                            HTTPStatus.UNAUTHORIZED if needs_auth else HTTPStatus.BAD_GATEWAY,
+                        )
+                        return
+                else:
+                    dest_dir = Path(destino).expanduser()
+                    dest_dir.mkdir(parents=True, exist_ok=True)
+                    dest_file = dest_dir / filename
+                    if dest_file.exists() and not force:
+                        self._send_json(
+                            {"ok": False, "error": f"O arquivo '{filename}' já existe na pasta (marque 'Forçar atualização' para substituir)."},
+                            HTTPStatus.CONFLICT,
+                        )
+                        return
+                    shutil.copy2(tmp_path, dest_file)
+            finally:
+                if tmp_path and tmp_path.exists():
+                    try:
+                        tmp_path.unlink()
+                    except OSError:
+                        pass
+
+            is_archive = ext in (".zip", ".rar", ".7z")
+            glob_safe = re.sub(r"[\[\]]", "*", filename)
+            with STATE.lock:
+                for sw in STATE.catalogo:
+                    if sw["id"] == sw_id:
+                        sw["nome_preferido"] = filename
+                        sw["padrao_arquivo"] = glob_safe
+                        if is_archive and as_portable:
+                            sw["fase_ps1"] = "portatil"
+                            sw["args_ps1"] = ""
+                            if not sw.get("portable"):
+                                pasta = re.sub(r"[^A-Za-z0-9_-]+", "_", sw["nome"]).strip("_") or sw_id
+                                sw["portable"] = {
+                                    "tipo": "zip" if ext == ".zip" else "archive",
+                                    "destino": f"C:\\Tools\\{pasta}",
+                                    "add_path": "",
+                                }
+                            if "create_shortcut" not in sw:
+                                sw["create_shortcut"] = True
+                        alvo = sw
+                        break
+                salvar_catalogo(STATE.catalogo)
+
+            mb = size_bytes / (1024 * 1024)
+            STATE.update_item(
+                sw_id,
+                status="existente",
+                filename=filename,
+                size_bytes=size_bytes,
+                progress_pct=100,
+                message=f"Enviado manualmente ({filename}, {mb:.2f} MB).",
+            )
+            STATE.log(f"[{alvo['nome']}] Arquivo '{filename}' ({mb:.2f} MB) enviado para {destino} e registrado no catálogo.")
+            self._send_json({"ok": True, "item": alvo, "filename": filename, "size_bytes": size_bytes, "catalogo": STATE.catalogo})
             return
 
         if parsed.path == "/api/machines/add":

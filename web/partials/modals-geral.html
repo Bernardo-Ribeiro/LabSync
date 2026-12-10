@@ -36,7 +36,10 @@
         <button type="button" id="btn-detectar-novo" onclick="detectarFontesNovo()"><i class="fi fi-sr-search"></i> Detectar fontes</button>
       </div>
       <div id="discover-box" style="display:none; border:1px solid var(--border); border-radius:6px; padding:10px; background:var(--surface-subtle);">
-        <div class="small" id="discover-status" style="margin-bottom:6px;"></div>
+        <div class="row" style="justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+          <div class="small" id="discover-status" style="margin:0;"></div>
+          <button type="button" class="btn-sm" id="btn-discover-clear" onclick="descartarFontesDescobertas()" style="display:none;" title="Descartar fontes detectadas e informar o link manualmente"><i class="fi fi-sr-cross-small" aria-hidden="true"></i> Usar link manual</button>
+        </div>
         <div id="discover-list" style="display:grid; gap:6px; max-height:170px; overflow-y:auto;"></div>
       </div>
       <input type="text" id="novo-winget" placeholder="Winget ID (detectado automaticamente ou opcional)" />
