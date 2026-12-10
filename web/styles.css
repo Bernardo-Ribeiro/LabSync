@@ -723,6 +723,10 @@ a { color: var(--text); text-decoration: underline; text-underline-offset: 2px; 
     background: var(--surface-hover);
     color: var(--text);
   }
+  .nav-tab.active:hover:not(:disabled) {
+    background: var(--accent-hover);
+    color: #ffffff;
+  }
 }
 
 /* Computers Matrix */
